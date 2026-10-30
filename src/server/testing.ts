@@ -82,6 +82,8 @@ export type TestServerOptions = {
   baseURL?: string;
   contentOrigin?: string;
   providers?: ResolvedProvider[];
+  /** Lets people connect GitHub accounts. */
+  github?: boolean;
   /** Serve the built client from disk, which the browser tests need. */
   serveClient?: boolean;
   serviceAccounts?: boolean;
@@ -106,6 +108,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),
     ...(options.allowAll ? { allowAll: true } : {}),
+    ...(options.github ? { github: true } : {}),
   });
   applyMigrations(database);
   // User ids are made at sign-in, so Varda's account signs in before the

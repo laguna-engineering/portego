@@ -23,7 +23,8 @@ check an upload before sending it, `features.privateArtifacts`, which is
 false when the deployment turned private artifacts off,
 `features.publicLinks`, which is true when the deployment turned public links
 on, `features.serviceAccounts`, which is true when the deployment turned
-service accounts on, and the deployment's `appName`, which names the root of
+service accounts on, `features.githubAccounts`, which is true when people can
+connect GitHub accounts, and the deployment's `appName`, which names the root of
 the folder tree. `user.admin` is true for a person listed in `PORTEGO_ADMINS`.
 With `TEAMS=true`, it also has `features.teams: true` and `user.guest`.
 
