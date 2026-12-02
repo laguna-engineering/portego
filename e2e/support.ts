@@ -111,7 +111,9 @@ export async function uploadArtifact(
   app: BrowserApp,
   input: {
     title: string;
+    /** The document, or Markdown text when `markdown` is true. */
     html: string;
+    markdown?: boolean;
     description?: string;
     artifactId?: string;
     images?: { name: string; bytes: Uint8Array }[];
@@ -122,7 +124,8 @@ export async function uploadArtifact(
   });
   const { artifact } = await app.server.artifacts.upload({
     bytes: new TextEncoder().encode(input.html),
-    filename: "artifact.html",
+    filename: input.markdown ? "artifact.md" : "artifact.html",
+    ...(input.markdown ? { contentType: "markdown" as const } : {}),
     title: input.title,
     description: input.description ?? null,
     createdBy: session?.user.id ?? "",

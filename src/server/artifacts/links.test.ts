@@ -66,7 +66,7 @@ async function createLink(id: string): Promise<string> {
 
 type SharedBody = {
   artifact: Record<string, unknown>;
-  preview: { url: string; expiresAt: string };
+  preview: { url: string; expiresAt: string; fromMarkdown: boolean };
 };
 
 describe("public links", () => {
@@ -91,6 +91,17 @@ describe("public links", () => {
     const page = await server.app.request(body.preview.url);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Quarterly plan");
+  });
+
+  test("say whether the version they show was uploaded as Markdown, for its copy buttons", async () => {
+    await start();
+    const html = await createLink(await upload());
+    const markdown = await createLink(await upload({ contentType: "markdown", title: "Prompt" }));
+
+    const flag = async (token: string) =>
+      ((await (await anonymous(`/api/shared/${token}`)).json()) as SharedBody).preview.fromMarkdown;
+    expect(await flag(html)).toBe(false);
+    expect(await flag(markdown)).toBe(true);
   });
 
   test("tell a signed-in member which artifact it is, so they open it as a member", async () => {

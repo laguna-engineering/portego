@@ -147,6 +147,18 @@ bridge. That grants it nothing:
   reader sees what was saved and can remove it in the comments panel. The
   document receives every entry with its author's name and an opaque id, never
   an email.
+- A version uploaded as Markdown gets a copy button on each code block. The
+  frame has no clipboard (`clipboard-write=()`), so the bridge sends the
+  block's text and the page writes it, only while the reader's click is still
+  active. The page honors this only for a version the server recorded as a
+  Markdown upload: Portego wrote all of that page's HTML and escaped the
+  author's, so no script but the bridge runs there. On such a page the bridge
+  also stops links that would load another document from the content host
+  into the frame, so the frame keeps the document the server described. Any
+  other document could
+  imitate the button and fill the reader's clipboard on their next click, so
+  its copy requests are ignored. A text longer than 200,000 characters is
+  refused whole, never cut.
 - The bridge does not change what the document can reach. The headers above
   still apply to it, and the frame still has no origin, storage, or network.
 

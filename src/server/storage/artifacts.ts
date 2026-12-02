@@ -70,6 +70,8 @@ export type ArtifactVersion = {
   createdAt: Date;
   /** Uploaded in the web app, not by an agent or a ticket. */
   inApp: boolean;
+  /** Uploaded as Markdown, so Portego wrote all of its HTML and none of it is the author's script. */
+  fromMarkdown: boolean;
 };
 
 /** An image already checked by the caller: its type comes from its bytes. */
@@ -110,6 +112,8 @@ export type CreateArtifactInput = {
   createdBy: string;
   /** Made in the web app, not by an agent or a ticket. */
   inApp?: boolean;
+  /** `content` is Portego's rendering of uploaded Markdown. */
+  fromMarkdown?: boolean;
 };
 
 export type AddVersionInput = {
@@ -130,6 +134,8 @@ export type AddVersionInput = {
   createdBy: string;
   /** Made in the web app, not by an agent or a ticket. */
   inApp?: boolean;
+  /** `content` is Portego's rendering of uploaded Markdown. */
+  fromMarkdown?: boolean;
 };
 
 /** How a listing is ordered. The default is the most recently updated first. */
@@ -238,6 +244,7 @@ type VersionRow = {
   createdByEmail: string;
   createdAt: number;
   inApp: number;
+  fromMarkdown: number;
 };
 
 /** Artifact columns plus the creator's name and version facts, which every read needs. */
@@ -265,7 +272,12 @@ function toArtifact(row: Row): Artifact {
 }
 
 function toVersion(row: VersionRow): ArtifactVersion {
-  return { ...row, createdAt: new Date(row.createdAt), inApp: row.inApp === 1 };
+  return {
+    ...row,
+    createdAt: new Date(row.createdAt),
+    inApp: row.inApp === 1,
+    fromMarkdown: row.fromMarkdown === 1,
+  };
 }
 
 type Order = { column: string; direction: "asc" | "desc"; key: (row: Row) => string | number };
@@ -421,8 +433,8 @@ export function createArtifactStore(options: {
     database.query(
       `insert into artifactVersions
          (id, artifactId, number, originalFilename, storageKey, sha256, byteSize, createdBy, createdAt,
-          entrySchema, inApp)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          entrySchema, inApp, fromMarkdown)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
   const insertImage = () =>
@@ -546,6 +558,7 @@ export function createArtifactStore(options: {
             now,
             input.entrySchema ?? null,
             input.inApp ? 1 : 0,
+            input.fromMarkdown ? 1 : 0,
           );
           follow(database, {
             userId: input.createdBy,
@@ -598,6 +611,7 @@ export function createArtifactStore(options: {
             now,
             input.entrySchema ?? null,
             input.inApp ? 1 : 0,
+            input.fromMarkdown ? 1 : 0,
           );
           follow(database, {
             userId: input.createdBy,

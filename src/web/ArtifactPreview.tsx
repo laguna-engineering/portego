@@ -1,5 +1,5 @@
-import { type Ref, useEffect, useState } from "react";
-import { mintPreview } from "./api.ts";
+import { type Ref, useEffect, useRef, useState } from "react";
+import { mintPreview, type Preview } from "./api.ts";
 
 export type ArtifactPreviewProps = {
   artifactId: string;
@@ -9,6 +9,8 @@ export type ArtifactPreviewProps = {
   versionId?: string | null;
   /** The frame itself, for the page that needs to talk to it. */
   ref?: Ref<HTMLIFrameElement>;
+  /** Called with each preview before its frame loads. */
+  onPreview?: (preview: Preview) => void;
 };
 
 /**
@@ -34,9 +36,13 @@ export function ArtifactPreview({
   className,
   versionId = null,
   ref,
+  onPreview,
 }: ArtifactPreviewProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept out of the effect's dependencies, so a new callback does not mint a new URL.
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
 
   useEffect(() => {
     let cancelled = false;
@@ -44,7 +50,9 @@ export function ArtifactPreview({
     setError(null);
     mintPreview(artifactId, versionId)
       .then((preview) => {
-        if (!cancelled) setUrl(preview.url + window.location.hash);
+        if (cancelled) return;
+        onPreviewRef.current?.(preview);
+        setUrl(preview.url + window.location.hash);
       })
       .catch((cause: Error) => {
         if (!cancelled) setError(cause.message);

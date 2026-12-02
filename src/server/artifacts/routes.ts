@@ -162,7 +162,11 @@ export function artifactRoutes(
       versionId: version.id,
       viewer: { userId: currentUser(c).id },
     });
-    return c.json({ url: preview.url, expiresAt: preview.expiresAt });
+    return c.json({
+      url: preview.url,
+      expiresAt: preview.expiresAt,
+      fromMarkdown: version.fromMarkdown,
+    });
   });
 
   routes.patch("/:id/status", async (c) => {
@@ -497,7 +501,11 @@ export function sharedRoutes(
         creator: { name: artifact.creator.name },
         updatedAt: artifact.updatedAt,
       },
-      preview: { url: preview.url, expiresAt: preview.expiresAt },
+      preview: {
+        url: preview.url,
+        expiresAt: preview.expiresAt,
+        fromMarkdown: artifact.fromMarkdown,
+      },
     });
   });
 

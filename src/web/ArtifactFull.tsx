@@ -48,6 +48,7 @@ import { MemberLink } from "./Member.tsx";
 import { FolderPicker, TagPicker } from "./Organize.tsx";
 import {
   type BridgeMessage,
+  copyFromPreview,
   openFromPreview,
   type PageEntry,
   readerIsActing,
@@ -186,6 +187,7 @@ export function ArtifactFull({
   /** Someone else's private artifact, of which the page shows nothing. */
   const [hidden, setHidden] = useState(false);
   const [view, setView] = useState<"preview" | "text">("preview");
+  const [fromMarkdown, setFromMarkdown] = useState(false);
   const [copied, setCopied] = useState(false);
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -396,6 +398,9 @@ export function ArtifactFull({
           viewerId: currentUserId,
           varda,
         });
+        if (fromMarkdown) sendToPreview(frameRef.current, { type: "code-copy" });
+      } else if (message.type === "copy") {
+        if (fromMarkdown) copyFromPreview(frameRef.current, message.text);
       } else if (message.type === "selection") {
         setLive(
           message.anchor && message.rect ? { anchor: message.anchor, rect: message.rect } : null,
@@ -415,7 +420,16 @@ export function ArtifactFull({
         setPanelOpen(true);
       }
     },
-    [panelOpen, highlights, pageComments, pageEntries, currentUserId, varda, changeEntry],
+    [
+      panelOpen,
+      highlights,
+      pageComments,
+      pageEntries,
+      currentUserId,
+      varda,
+      changeEntry,
+      fromMarkdown,
+    ],
   );
 
   usePreviewBridge(frameRef, handleBridgeMessage);
@@ -908,6 +922,7 @@ export function ArtifactFull({
         title={artifact.title}
         className="preview-full"
         versionId={viewedVersionId}
+        onPreview={(preview) => setFromMarkdown(preview.fromMarkdown)}
       />
     );
   }

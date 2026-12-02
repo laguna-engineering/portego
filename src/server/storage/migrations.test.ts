@@ -141,6 +141,8 @@ describe("006-artifact-versions", () => {
         entrySchema: null,
         // Added by 010. Nothing from before it counts as made in the web app.
         inApp: 0,
+        // Added by 026. Nothing from before it counts as rendered from Markdown.
+        fromMarkdown: 0,
       },
     ]);
     expect(db.query("select versionId from artifactComments where id = 'c1'").get()).toEqual({

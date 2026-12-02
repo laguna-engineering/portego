@@ -14,6 +14,10 @@ page. Raw HTML is escaped, images are omitted, and links retain only `http:`,
 `https:`, and `mailto:` destinations. The renderer does not execute scripts or
 load embedded resources.
 
+On the artifact page and behind a public link, each code block of such a page
+has a copy button at its top right. The application copies the text, because
+the page itself has no clipboard (see [security.md](security.md)).
+
 ## What the conversion does
 
 The stored HTML is parsed, never executed. `parse5` builds a tree, and a walker

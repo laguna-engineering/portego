@@ -27,6 +27,7 @@ function version(overrides: Partial<ArtifactVersion> = {}): ArtifactVersion {
     creator: { id: "user-1", name: "A Person", email: "person@acme.example" },
     createdAt: new Date().toISOString(),
     inApp: false,
+    fromMarkdown: false,
     ...overrides,
   };
 }
