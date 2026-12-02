@@ -1658,6 +1658,11 @@ describe("change notices", () => {
     await announce({ type: "comment.changed", artifactId: "artifact-2" });
 
     await waitFor(() => expect(marked).toEqual([{ versionNumber: 1 }, { versionNumber: 1 }]));
+
+    // After a break the page reloads and shows what arrived meanwhile.
+    await announce({ type: "reconnected" });
+
+    await waitFor(() => expect(marked).toHaveLength(3));
   });
 
   test("tells the reader who commented, but not about the comments already there", async () => {

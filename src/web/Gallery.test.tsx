@@ -454,6 +454,21 @@ describe("live updates", () => {
     expect(await screen.findByTitle("1 comment, 1 new")).toBeTruthy();
   });
 
+  test("leaves the gallery alone for a comment on an artifact it does not list", async () => {
+    let calls = 0;
+    stubFetch(() => {
+      calls += 1;
+      return { body: { items: [artifact({ title: "First" })], nextCursor: null } };
+    });
+    renderGallery();
+    await screen.findByText("First");
+    const before = calls;
+
+    await announce({ type: "comment.changed", artifactId: "elsewhere" });
+
+    expect(calls).toBe(before);
+  });
+
   test("leaves the gallery alone for an entry, which no card shows", async () => {
     let calls = 0;
     stubFetch(() => {

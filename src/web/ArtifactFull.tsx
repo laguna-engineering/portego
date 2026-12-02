@@ -219,7 +219,7 @@ export function ArtifactFull({
   // What the reader has already seen. Null until the first load, which
   // announces nothing.
   const newestVersion = useRef<number | null>(null);
-  /** The current version when the frame last loaded, which is what a visit has seen. */
+  /** The newest version the page has shown, which a visit reports. */
   const shownVersion = useRef<number | null>(null);
   const knownComments = useRef<Set<string> | null>(null);
   const [versions, setVersions] = useState<ArtifactVersion[]>([]);
@@ -260,6 +260,11 @@ export function ArtifactFull({
   function selectVersion(versionId: string) {
     setComparing(null);
     setViewedVersionId(versionId);
+    const picked = versions.find((version) => version.id === versionId);
+    if (picked && shownVersion.current !== null && picked.number > shownVersion.current) {
+      shownVersion.current = picked.number;
+      recordVisit();
+    }
   }
 
   /** A comment from a link, waiting to be revealed in the artifact. */
@@ -590,6 +595,7 @@ export function ArtifactFull({
     }
     // The page shows what arrived, so the reader has seen it.
     if (
+      event.type === "reconnected" ||
       (event.type === "artifact.changed" && event.id === id) ||
       ((event.type === "comment.changed" || event.type === "entry.changed") &&
         event.artifactId === id)
