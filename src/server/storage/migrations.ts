@@ -519,6 +519,14 @@ export const migrations: readonly Migration[] = [
       create index commentStatusChanges_comment on commentStatusChanges (commentId);
     `,
   },
+  {
+    // Earlier versions stay 0: a Markdown upload and an HTML upload with a
+    // Markdown companion left the same rows, so they cannot be told apart.
+    id: "026-version-from-markdown",
+    sql: `
+      alter table artifactVersions add column fromMarkdown integer not null default 0;
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

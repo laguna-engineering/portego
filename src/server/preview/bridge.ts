@@ -331,6 +331,63 @@ export const BRIDGE_SCRIPT = `(() => {
     send({ type: "hash", hash: location.hash });
   });
 
+  // The application asks for these only for a version uploaded as Markdown,
+  // and copies the text itself, because this document has no clipboard. The
+  // icons have no text, so find and comment quotes read the page as before.
+  const ICON = (name, path) =>
+    '<svg class="portego-copy-' + name + '" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + path + "</svg>";
+  const COPY_ICONS =
+    ICON("idle", '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>') +
+    ICON("copied", '<path d="M3 8.5l3 3 7-7"/>') +
+    ICON("failed", '<path d="M4 4l8 8M12 4l-8 8"/>');
+  let copying = null;
+  let copyReset = 0;
+  function addCopyButtons() {
+    if (!document.getElementById("portego-copy-style")) {
+      const style = document.createElement("style");
+      style.id = "portego-copy-style";
+      style.textContent =
+        ".portego-code{position:relative}" +
+        ".portego-code>pre{padding-right:3rem}" +
+        ".portego-copy{position:absolute;top:0.5rem;right:0.5rem;display:flex;padding:0.35rem;border:1px solid var(--line,#ccc);border-radius:0.4rem;background:var(--surface,#fff);color:var(--ink-muted,#555);cursor:pointer}" +
+        ".portego-copy:hover{color:var(--ink,#000)}" +
+        ".portego-copy-copied,.portego-copy-failed,.portego-copy[data-state] .portego-copy-idle{display:none}" +
+        ".portego-copy[data-state=copied] .portego-copy-copied,.portego-copy[data-state=failed] .portego-copy-failed{display:block}";
+      (document.head || document.documentElement).appendChild(style);
+    }
+    for (const pre of document.querySelectorAll(".artifact-markdown pre")) {
+      if (pre.parentElement && pre.parentElement.classList.contains("portego-code")) continue;
+      const box = document.createElement("div");
+      box.className = "portego-code";
+      pre.replaceWith(box);
+      box.appendChild(pre);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "portego-copy";
+      button.title = "Copy";
+      button.setAttribute("aria-label", "Copy");
+      button.innerHTML = COPY_ICONS;
+      button.addEventListener("click", () => {
+        copying = button;
+        // A code block ends with the newline that closed its fence.
+        send({ type: "copy", text: pre.textContent.replace(/\\n$/, "") });
+      });
+      box.appendChild(button);
+    }
+  }
+  function showCopied(ok) {
+    if (!copying) return;
+    const button = copying;
+    copying = null;
+    button.dataset.state = ok ? "copied" : "failed";
+    button.title = ok ? "Copied" : "Could not copy";
+    clearTimeout(copyReset);
+    copyReset = setTimeout(() => {
+      delete button.dataset.state;
+      button.title = "Copy";
+    }, 1500);
+  }
+
   window.addEventListener("message", (event) => {
     if (event.source !== parent) return;
     const message = event.data;
@@ -357,6 +414,10 @@ export const BRIDGE_SCRIPT = `(() => {
           : null;
       window.dispatchEvent(new CustomEvent("portego:entries", { detail: entries }));
       land();
+    } else if (message.type === "code-copy") {
+      addCopyButtons();
+    } else if (message.type === "copied") {
+      showCopied(message.ok === true);
     } else if (message.type === "find") {
       const query = typeof message.query === "string" ? message.query.slice(0, 200) : "";
       find(query, Number.isInteger(message.index) ? message.index : 0, true);

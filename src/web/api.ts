@@ -106,7 +106,12 @@ export type GalleryFilters = {
 
 export type Page = { items: Artifact[]; nextCursor: string | null };
 
-export type Preview = { url: string; expiresAt: string };
+export type Preview = {
+  url: string;
+  expiresAt: string;
+  /** The version was uploaded as Markdown, so its page runs no script of the author's. */
+  fromMarkdown: boolean;
+};
 
 /** The shape every failing API response carries. */
 export type ApiErrorBody = { error: { code: string; message: string; artifactId?: string } };

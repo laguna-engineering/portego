@@ -155,6 +155,16 @@ describe("readBridgeMessage", () => {
     expect(readBridgeMessage({ portego: 1, type: "set", key: "note" })).toBeNull();
     expect(readBridgeMessage({ portego: 1, type: "set", key: "note", value: 10n })).toBeNull();
   });
+
+  test("refuses a copy too long to hold whole, because a cut copy pastes the wrong text", () => {
+    const prompt = "Design a screen.\n".repeat(1000);
+    expect(readBridgeMessage({ portego: 1, type: "copy", text: prompt })).toEqual({
+      type: "copy",
+      text: prompt,
+    });
+    expect(readBridgeMessage({ portego: 1, type: "copy", text: "x".repeat(200_001) })).toBeNull();
+    expect(readBridgeMessage({ portego: 1, type: "copy", text: 42 })).toBeNull();
+  });
 });
 
 describe("readerIsActing", () => {

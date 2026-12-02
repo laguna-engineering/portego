@@ -17,6 +17,18 @@ describe("markdownToHtml", () => {
     expect(html).not.toContain("<img");
   });
 
+  test("escapes inline HTML too, so a Markdown page has no handler to run", async () => {
+    // The app trusts a Markdown version's copy button on this: see copyFromPreview.
+    const html = await markdownToHtml(
+      'Text <img src=x onerror="run()"> and <b onclick="run()">bold</b>.',
+      "Inline",
+    );
+
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b onclick");
+    expect(html).toContain("&lt;b onclick=&quot;run()&quot;&gt;");
+  });
+
   test("styles the page like a Portego artifact with nothing left to fetch", async () => {
     const html = await markdownToHtml("| a | b |\n|---|---|\n| 1 | 2 |\n", "Table");
 

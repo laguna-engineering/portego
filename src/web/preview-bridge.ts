@@ -18,6 +18,8 @@ export type BridgeMessage =
   | { type: "hash"; hash: string }
   | { type: "set"; key: string; value: unknown }
   | { type: "clear"; key: string }
+  /** A code block's text, from its copy button. */
+  | { type: "copy"; text: string }
   /** `more` is true when the frame stopped counting at its limit. */
   | { type: "found"; count: number; index: number; more: boolean };
 
@@ -38,7 +40,11 @@ export type BridgeCommand =
       varda: { account: string; connected: boolean } | null;
     }
   /** Marks every match of `query` and makes match `index` current. An empty query clears. */
-  | { type: "find"; query: string; index: number };
+  | { type: "find"; query: string; index: number }
+  /** Puts a copy button on each code block. Sent only to a version uploaded as Markdown. */
+  | { type: "code-copy" }
+  /** Whether the last copy reached the clipboard. */
+  | { type: "copied"; ok: boolean };
 
 /**
  * A comment as the artifact sees it. The author's email is left out: the page
@@ -87,6 +93,8 @@ const KEY_LIMIT = 200;
 const FOUND_LIMIT = 1000;
 /** The server's limit on a value's JSON text. */
 const VALUE_LIMIT = 4000;
+/** In characters. Longer than any code block a reader copies by hand. */
+const COPY_LIMIT = 200_000;
 
 function text(value: unknown, limit: number): string | null {
   return typeof value === "string" ? value.slice(0, limit) : null;
@@ -175,6 +183,11 @@ export function readBridgeMessage(data: unknown): BridgeMessage | null {
     const key = readKey(message.key);
     return key ? { type: "clear", key } : null;
   }
+  if (message.type === "copy") {
+    // Refused when long rather than cut: a cut copy pastes the wrong text.
+    const text = message.text;
+    return typeof text === "string" && text.length <= COPY_LIMIT ? { type: "copy", text } : null;
+  }
   if (message.type === "selection") {
     if (message.anchor === null) return { type: "selection", anchor: null, rect: null };
     if (typeof message.anchor !== "object" || message.anchor === null) return null;
@@ -206,6 +219,21 @@ export function sendToPreview(frame: HTMLIFrameElement | null, command: BridgeCo
 export function openFromPreview(url: string): void {
   if (navigator.userActivation && !navigator.userActivation.isActive) return;
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Copies a code block's text for the frame, which has no clipboard of its own,
+ * and tells it how that went. The caller checks first that the frame shows a
+ * version uploaded as Markdown: any other document could imitate the button
+ * and fill the reader's clipboard on their next click. A message without a
+ * click gets nothing.
+ */
+export function copyFromPreview(frame: HTMLIFrameElement | null, text: string): void {
+  if (!readerIsActing()) return;
+  navigator.clipboard.writeText(text).then(
+    () => sendToPreview(frame, { type: "copied", ok: true }),
+    () => sendToPreview(frame, { type: "copied", ok: false }),
+  );
 }
 
 /**

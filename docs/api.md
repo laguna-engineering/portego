@@ -282,8 +282,10 @@ highest version number first:
 parameter naming a version id. Without one, each acts on the artifact's
 current version. A version id that does not belong to the artifact is
 refused with `NOT_FOUND`. The source download's `Content-Disposition` names
-that version's original filename. `POST /api/artifacts/:id/preview` still
-responds `{ url, expiresAt }`; the URL serves that version's bytes.
+that version's original filename. `POST /api/artifacts/:id/preview`
+responds `{ url, expiresAt, fromMarkdown }`; the URL serves that version's
+bytes, and `fromMarkdown` is true when that version was uploaded as Markdown.
+Versions uploaded before Portego recorded this report false.
 
 ### Organization
 
@@ -376,7 +378,8 @@ The public routes take the token from the path and need no session:
 
 - `GET /api/shared/:token` returns `{ artifact, preview }`. `artifact` holds
   the title, description, creator's name, and `updatedAt`, and nothing else.
-  `preview` is a preview URL for the current version. A signed-in caller
+  `preview` is a preview URL for the current version, with `fromMarkdown` as
+  above. A signed-in caller
   also gets `artifactId`, and the client opens the artifact page instead.
 - `POST /api/shared/:token/guest` takes `{ "name": "…" }` (1 to 80
   characters) and returns `{ guest: { id, name }, token }`. The client sends

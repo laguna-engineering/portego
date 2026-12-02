@@ -142,6 +142,26 @@ describe("upload", () => {
     expect(res.status).toBe(400);
   });
 
+  test("tells a preview whether its version was uploaded as Markdown, the only kind trusted with a copy button", async () => {
+    const preview = async (res: Response) => {
+      const { artifact } = (await res.json()) as { artifact: { id: string } };
+      const minted = await server.app.request(`/api/artifacts/${artifact.id}/preview`, {
+        method: "POST",
+        headers: { cookie, origin: TEST_BASE_URL },
+      });
+      return ((await minted.json()) as { fromMarkdown: boolean }).fromMarkdown;
+    };
+
+    const fromMarkdown = upload({
+      file: new File(["# Prompt\n\n```text\nDesign it\n```"], "prompt.md"),
+      contentType: "markdown",
+    });
+    // An HTML page keeps its own scripts even when it brings its Markdown along.
+    const withCompanion = upload({ markdown: "# A chart" });
+    expect(await preview(await fromMarkdown)).toBe(true);
+    expect(await preview(await withCompanion)).toBe(false);
+  });
+
   test("renders Markdown to static HTML and returns the supplied Markdown", async () => {
     const res = await upload({
       file: new File(

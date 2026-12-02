@@ -321,9 +321,10 @@ export type ArtifactService = {
   revokeShareLink: (id: string, actorId: string, options?: { inApp?: boolean }) => ArtifactSummary;
   /**
    * The artifact a public link opens. NOT_FOUND for every reason it does not
-   * open, so a caller learns nothing about why.
+   * open, so a caller learns nothing about why. `fromMarkdown` describes its
+   * current version, the one the link shows.
    */
-  sharedArtifact: (token: string) => ArtifactSummary;
+  sharedArtifact: (token: string) => ArtifactSummary & { fromMarkdown: boolean };
   setStatus: (
     id: string,
     status: ArtifactStatus,
@@ -1038,6 +1039,7 @@ export function createArtifactService(options: {
           images,
           createdBy: input.createdBy,
           inApp: input.inApp,
+          fromMarkdown: isMarkdown,
         });
         if (!artifact) throw new ServiceError("NOT_FOUND", "No such artifact.");
         file(artifact.id, filing);
@@ -1063,6 +1065,7 @@ export function createArtifactService(options: {
         ...(folderId === undefined ? {} : { folderId }),
         createdBy: input.createdBy,
         inApp: input.inApp,
+        fromMarkdown: isMarkdown,
       });
       file(artifact.id, input.tagIds === undefined ? {} : { tagIds: input.tagIds });
       publish({ type: "artifact.created", id: artifact.id });
@@ -1121,7 +1124,11 @@ export function createArtifactService(options: {
     },
 
     sharedArtifact(token) {
-      return summary(sharedArtifactOf(token === "" ? null : store.getByShareToken(token)));
+      const artifact = summary(
+        sharedArtifactOf(token === "" ? null : store.getByShareToken(token)),
+      );
+      const version = store.getVersion(artifact.currentVersionId);
+      return { ...artifact, fromMarkdown: version?.fromMarkdown === true };
     },
 
     startGuest(shareToken, name) {

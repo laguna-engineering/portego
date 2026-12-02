@@ -14,6 +14,7 @@ import {
 import { useModal } from "./modal.ts";
 import {
   type BridgeMessage,
+  copyFromPreview,
   openFromPreview,
   type PageEntry,
   readerIsActing,
@@ -154,6 +155,9 @@ export function SharedArtifact({ token }: { token: string }) {
           viewerId: guest?.id ?? null,
           varda,
         });
+        if (shared?.preview.fromMarkdown) sendToPreview(frameRef.current, { type: "code-copy" });
+      } else if (message.type === "copy") {
+        if (shared?.preview.fromMarkdown) copyFromPreview(frameRef.current, message.text);
       } else if (message.type === "open") {
         openFromPreview(message.url);
       } else if (message.type === "hash") {
@@ -168,7 +172,7 @@ export function SharedArtifact({ token }: { token: string }) {
         else setPending(change);
       }
     },
-    [pageEntries, guest, varda, write],
+    [pageEntries, guest, varda, write, shared],
   );
 
   usePreviewBridge(frameRef, handleBridgeMessage);
