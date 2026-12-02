@@ -229,7 +229,10 @@ export function openFromPreview(url: string): void {
  * click gets nothing.
  */
 export function copyFromPreview(frame: HTMLIFrameElement | null, text: string): void {
-  if (!readerIsActing()) return;
+  if (!readerIsActing()) {
+    sendToPreview(frame, { type: "copied", ok: false });
+    return;
+  }
   navigator.clipboard.writeText(text).then(
     () => sendToPreview(frame, { type: "copied", ok: true }),
     () => sendToPreview(frame, { type: "copied", ok: false }),

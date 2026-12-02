@@ -61,6 +61,8 @@ export type ArtifactVersion = {
   createdAt: string;
   /** Uploaded in the web app, not by an agent or a ticket. */
   inApp: boolean;
+  /** Uploaded as Markdown. False for versions from before Portego recorded it. */
+  fromMarkdown: boolean;
 };
 
 /** A passage of the artifact's text: the quote and a little of what surrounds it. */

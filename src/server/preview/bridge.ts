@@ -303,7 +303,13 @@ export const BRIDGE_SCRIPT = `(() => {
     } catch (error) {
       return;
     }
-    if (url.origin === location.origin) return;
+    if (url.origin === location.origin) {
+      // A Markdown page keeps its own document in the frame: the application
+      // trusts its copy requests, and would trust another document's too.
+      const elsewhere = url.href.split("#")[0] !== location.href.split("#")[0];
+      if (elsewhere && document.querySelector("main.artifact-markdown")) event.preventDefault();
+      return;
+    }
     if (url.protocol !== "http:" && url.protocol !== "https:") return;
     event.preventDefault();
     send({ type: "open", url: url.href });

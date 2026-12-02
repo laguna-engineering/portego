@@ -407,6 +407,9 @@ Comments and versions carry `inApp`: true when they were made in the web app,
 false when they came through MCP or an upload ticket. An agent works under its
 person's account, so this is what tells the two apart.
 
+Versions also carry `fromMarkdown`: true when the version was uploaded as
+Markdown. Versions from before Portego recorded this carry false.
+
 ### Activity
 
 `GET /api/activity` lists what happened in the last seven days, newest first,
