@@ -443,13 +443,15 @@ list_artifact_comments({ id })
 add_artifact_comment({ id, body, anchor?, parentId?, versionId? })
 list_folders()
 list_tags()
+submit_feedback({ summary, details, severity, tool?, proposedFix? })
 sign_in()
 ```
 
-The listings, `get_artifact_markdown`, and `add_artifact_comment` call the
-deployment's tools of the same names, so an agent with only this server can find
-the `artifactId`, `folderId`, and `tagIds` for an upload, read an artifact, and
-read and add comments on it. `download_artifact_source` calls
+The listings, `get_artifact_markdown`, `add_artifact_comment`, and
+`submit_feedback` call the deployment's tools of the same names, so an agent
+with only this server can find the `artifactId`, `folderId`, and `tagIds` for an
+upload, read an artifact, read and add comments on it, and report problems with
+the tools. A deployment without `AGENT_FEEDBACK=true` refuses `submit_feedback`. `download_artifact_source` calls
 `get_artifact_source` and writes the HTML to `path`. The agent edits that file
 and uploads it with `artifactId`, so the page never passes through the
 conversation. Images uploaded as files with the page are not downloaded.

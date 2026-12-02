@@ -85,6 +85,7 @@ describe("a first run with no deployment set", () => {
       "prepare_artifact_draft",
       "search_artifacts",
       "sign_in",
+      "submit_feedback",
       "upload_artifact_from_path",
       "validate_artifact",
     ]);
@@ -206,5 +207,21 @@ describe("reading an artifact from a signed-in deployment", () => {
     })) as { structuredContent?: { markdown?: string } };
     expect(result.structuredContent?.markdown).toBe("Acqua alta");
     expect(calls.at(-1)?.arguments).toEqual({ id: "a1" });
+  });
+
+  // The deployment records who sent it from the token, so the proxy sends only the report.
+  test("submit_feedback forwards the report to the deployment's tool", async () => {
+    const report = {
+      summary: "Output too large",
+      details: "The CLI truncated the result.",
+      severity: "friction",
+      tool: "get_artifact_markdown",
+    };
+    await reader.callTool({ name: "submit_feedback", arguments: report });
+    expect(calls.at(-1)).toEqual({
+      name: "submit_feedback",
+      arguments: report,
+      authorization: "Bearer token",
+    });
   });
 });

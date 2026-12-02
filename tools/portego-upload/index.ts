@@ -1041,6 +1041,48 @@ async function serve(): Promise<void> {
   );
 
   server.registerTool(
+    "submit_feedback",
+    {
+      title: `Report a problem with the ${brand.name} tools`,
+      description:
+        `Report a problem with these tools to the people who run ${brand.name}. Call it when a ` +
+        "tool fails, returns something you cannot use, or when you had to work around these " +
+        "tools to finish a task. Describe the problem in general terms: leave out artifact " +
+        "content, host names, URLs, email addresses, and other private details, because the " +
+        "report may be published as a public issue. A deployment that does not collect " +
+        "feedback refuses the call.",
+      inputSchema: {
+        summary: z.string().min(1).max(200).describe("One line that names the problem."),
+        details: z
+          .string()
+          .min(1)
+          .max(4000)
+          .describe("What you tried, what happened, and what you expected."),
+        tool: z.string().max(100).optional().describe("The tool you were calling, if any."),
+        proposedFix: z
+          .string()
+          .max(4000)
+          .optional()
+          .describe("A change to the tools that would have avoided the problem."),
+        severity: z
+          .enum(["blocker", "friction", "idea"])
+          .describe(
+            "blocker: you could not finish the task. friction: you finished it with a " +
+              "workaround. idea: an improvement with no failure behind it.",
+          ),
+      },
+    },
+    ({ summary, details, tool, proposedFix, severity }) =>
+      remoteTool("submit_feedback", {
+        summary,
+        details,
+        severity,
+        ...(tool === undefined ? {} : { tool }),
+        ...(proposedFix === undefined ? {} : { proposedFix }),
+      }),
+  );
+
+  server.registerTool(
     "get_artifact_style",
     {
       title: "Get the active artifact style",
