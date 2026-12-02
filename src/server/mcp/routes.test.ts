@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { accessToken, callMcp, enrolledAgent, LIST_TOOLS } from "../service-accounts/testing.ts";
 import { createLiveTestServer, type LiveTestServer, WORKSPACE_USER } from "../testing.ts";
 import { authorizeClient, callTool, type McpClient, registerClient } from "./testing.ts";
 
@@ -868,5 +869,170 @@ describe("a deployment without private artifacts", () => {
     const upload = body.result.tools.find((tool) => tool.name === "upload_artifact");
     expect(Object.keys(upload?.inputSchema.properties ?? {})).not.toContain("visibility");
     for (const tool of body.result.tools) expect(tool.description).not.toMatch(/private/i);
+  });
+});
+
+describe("agent feedback", () => {
+  const ADMIN = {
+    sub: "google-admin",
+    email: "admin@acme.example",
+    email_verified: true,
+    name: "An Admin",
+  };
+  const REPORT = {
+    summary: "get_artifact_markdown output is too large to print",
+    details: "Called it on a long artifact. The CLI truncated the result, so I used curl.",
+    tool: "get_artifact_markdown",
+    proposedFix: "Add an offset and a limit.",
+    severity: "friction",
+  };
+  let open: LiveTestServer;
+  let member: McpClient;
+  let admin: McpClient;
+
+  async function names(of: McpClient): Promise<string[]> {
+    const response = await of.call({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const body = (await response.json()) as { result: { tools: { name: string }[] } };
+    return body.result.tools.map((tool) => tool.name);
+  }
+
+  async function listed(filed?: boolean) {
+    const result = await callTool(admin, "list_feedback", filed === undefined ? {} : { filed });
+    return result.result?.structuredContent as {
+      feedback: { id: string; summary: string; createdBy: { id: string; email: string } }[];
+      nextCursor: string | null;
+    };
+  }
+
+  beforeAll(async () => {
+    open = await createLiveTestServer({
+      agentFeedback: true,
+      serviceAccounts: true,
+      admins: [ADMIN.email],
+    });
+    const memberCookie = await open.signIn();
+    member = await authorizeClient(open, {
+      cookie: memberCookie,
+      clientId: await registerClient(open, memberCookie),
+    });
+    const adminCookie = await open.signIn(ADMIN);
+    admin = await authorizeClient(open, {
+      cookie: adminCookie,
+      clientId: await registerClient(open, adminCookie),
+    });
+  });
+
+  afterAll(() => {
+    open.stop();
+  });
+
+  // Deployments that did not turn it on must offer exactly the tools they had.
+  test("is absent when the deployment does not turn it on", async () => {
+    expect(await tools()).not.toContain("submit_feedback");
+    const refused = await callTool(client, "submit_feedback", REPORT);
+    expect(refused.result?.isError ?? refused.error !== undefined).toBe(true);
+  });
+
+  test("records who submitted an item from the token, never from the arguments", async () => {
+    const submitted = await callTool(member, "submit_feedback", {
+      ...REPORT,
+      createdBy: "someone-else",
+    });
+    expect(submitted.result?.isError ?? false).toBe(false);
+    const { id } = (submitted.result?.structuredContent ?? {}) as { id: string };
+
+    const item = (await listed()).feedback.find((entry) => entry.id === id);
+    expect(item?.summary).toBe(REPORT.summary);
+    expect(item?.createdBy.email).toBe(WORKSPACE_USER.email);
+  });
+
+  // Agents that hit friction often hold read-only tokens.
+  test("a read-only token can submit feedback", async () => {
+    const memberCookie = await open.signIn();
+    const readOnly = await authorizeClient(open, {
+      cookie: memberCookie,
+      clientId: await registerClient(open, memberCookie, "artifacts:read"),
+      scope: "artifacts:read",
+    });
+    const submitted = await callTool(readOnly, "submit_feedback", REPORT);
+    expect(submitted.result?.isError ?? false).toBe(false);
+  });
+
+  test("a service account can submit feedback but not read it", async () => {
+    const adminCookie = await open.signIn(ADMIN);
+    const agent = await enrolledAgent(open, adminCookie);
+    const token = await accessToken(open, agent);
+    const response = await callMcp(open, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "submit_feedback", arguments: { ...REPORT, summary: "From an agent" } },
+    });
+    const body = (await response.json()) as { result: { structuredContent: { id: string } } };
+    const item = (await listed()).feedback.find((e) => e.id === body.result.structuredContent.id);
+    expect(item?.createdBy.id).toBe(agent.userId);
+
+    const list = (await (await callMcp(open, token, LIST_TOOLS)).json()) as {
+      result: { tools: { name: string }[] };
+    };
+    const offered = list.result.tools.map((tool) => tool.name);
+    expect(offered).toContain("submit_feedback");
+    expect(offered).not.toContain("list_feedback");
+  });
+
+  // Feedback can hold details of other people's work, so only admins read it.
+  test("only an admin is offered the tools that read and file feedback", async () => {
+    expect(await names(member)).toContain("submit_feedback");
+    expect(await names(member)).not.toContain("list_feedback");
+    expect(await names(member)).not.toContain("mark_feedback_filed");
+    const refused = await callTool(member, "list_feedback");
+    expect(refused.result?.isError ?? refused.error !== undefined).toBe(true);
+
+    expect(await names(admin)).toEqual(
+      expect.arrayContaining(["submit_feedback", "list_feedback", "mark_feedback_filed"]),
+    );
+  });
+
+  // The filed marker is what keeps an operator's agent from filing an item twice.
+  test("a filed item leaves the list of unfiled items", async () => {
+    const submitted = await callTool(member, "submit_feedback", { ...REPORT, summary: "To file" });
+    const { id } = (submitted.result?.structuredContent ?? {}) as { id: string };
+    expect((await listed(false)).feedback.map((item) => item.id)).toContain(id);
+
+    const issueUrl = "https://github.com/acme/tools/issues/1";
+    const marked = await callTool(admin, "mark_feedback_filed", { id, issueUrl });
+    expect(((marked.result?.structuredContent ?? {}) as { issueUrl: string }).issueUrl).toBe(
+      issueUrl,
+    );
+
+    expect((await listed(false)).feedback.map((item) => item.id)).not.toContain(id);
+    expect((await listed(true)).feedback.map((item) => item.id)).toContain(id);
+
+    const missing = await callTool(admin, "mark_feedback_filed", { id: "nope", issueUrl });
+    expect(JSON.stringify(missing.result?.content)).toContain("NOT_FOUND");
+
+    const adminCookie = await open.signIn(ADMIN);
+    const readOnly = await authorizeClient(open, {
+      cookie: adminCookie,
+      clientId: await registerClient(open, adminCookie, "artifacts:read"),
+      scope: "artifacts:read",
+    });
+    const refused = await callTool(readOnly, "mark_feedback_filed", { id, issueUrl });
+    expect(JSON.stringify(refused.result?.content)).toContain("insufficient_scope");
+  });
+
+  test("pages through feedback newest first", async () => {
+    for (const summary of ["first", "second", "third"]) {
+      await callTool(member, "submit_feedback", { ...REPORT, summary });
+    }
+    const first = await callTool(admin, "list_feedback", { limit: 2 });
+    const page = first.result?.structuredContent as {
+      feedback: { summary: string }[];
+      nextCursor: string;
+    };
+    expect(page.feedback.map((item) => item.summary)).toEqual(["third", "second"]);
+    const next = await callTool(admin, "list_feedback", { limit: 2, cursor: page.nextCursor });
+    const rest = next.result?.structuredContent as { feedback: { summary: string }[] };
+    expect(rest.feedback[0]?.summary).toBe("first");
   });
 });

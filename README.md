@@ -284,9 +284,10 @@ name, logos, and colors.
 | `OIDC_SCOPES`    | `openid profile email` | Scopes the OIDC provider is asked for. |
 | `OIDC_LABEL`     | `Single sign-on` | What the sign-in page calls the OIDC provider. |
 | `MCP_ALLOW_DYNAMIC_CLIENT_REGISTRATION` | `false` | Let any caller register an OAuth client. |
-| `PORTEGO_ADMINS` | none           | Addresses of the admins, comma separated. Required when `SERVICE_ACCOUNTS=true` or `TEAMS=true`. |
+| `PORTEGO_ADMINS` | none           | Addresses of the admins, comma separated. Required when `SERVICE_ACCOUNTS=true`, `TEAMS=true`, or `AGENT_FEEDBACK=true`. |
 | `SERVICE_ACCOUNTS` | `false`      | `true` lets an agent sign in with a key pair that an admin approved. See [docs/authentication.md](docs/authentication.md#service-accounts). |
 | `TEAMS`          | `false`        | `true` lets admins restrict folders to teams and invite guests. See [docs/organization.md](docs/organization.md#teams). |
+| `AGENT_FEEDBACK` | `false`        | `true` lets agents report problems with the MCP tools to the admins. See [docs/mcp.md](docs/mcp.md#agent-feedback). |
 | `VARDA_ACCOUNT`  | none           | User id of Varda's account. Setting it turns the Varda integration on. See [docs/varda-integration.md](docs/varda-integration.md). |
 | `VARDA_GITHUB_WEBHOOK_SECRET` | none | Webhook secret of the GitHub App, at least 32 characters. Needs `VARDA_ACCOUNT`. |
 
