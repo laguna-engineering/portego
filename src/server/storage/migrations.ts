@@ -527,6 +527,27 @@ export const migrations: readonly Migration[] = [
       alter table artifactVersions add column fromMarkdown integer not null default 0;
     `,
   },
+  {
+    // seenAt: the reader's last visit in the web app. Null when the row comes
+    // only from their own upload.
+    //
+    // The backfill marks everything seen now, so the folder view marks nothing
+    // on the first day. Folder and team rules cannot be written here, so it
+    // also writes rows for artifacts that a user cannot read yet.
+    id: "027-artifact-visits",
+    sql: `
+      alter table artifactReads add column seenAt integer;
+      insert into artifactReads (userId, artifactId, versionNumber, seenAt)
+      select "user".id, artifacts.id,
+        (select max(number) from artifactVersions where artifactVersions.artifactId = artifacts.id),
+        cast((julianday('now') - 2440587.5) * 86400000 as integer)
+      from "user" join artifacts
+        on artifacts.visibility = 'shared' or artifacts.createdBy = "user".id
+      where exists (select 1 from artifactVersions where artifactVersions.artifactId = artifacts.id)
+      on conflict (userId, artifactId) do update
+        set versionNumber = excluded.versionNumber, seenAt = excluded.seenAt;
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

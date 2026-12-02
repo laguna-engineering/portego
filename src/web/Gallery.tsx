@@ -128,8 +128,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
   );
 
   useLiveEvents((event) => {
-    // A comment or an entry changes nothing a card shows.
-    if (event.type === "comment.changed" || event.type === "entry.changed") return;
+    // An entry changes nothing a card shows.
+    if (event.type === "entry.changed") return;
     if (event.type === "artifact.created") created.current.add(event.id);
     // A gallery showing more than its first page is a place the reader walked
     // to. Rebuilding it underneath them would lose that, so it asks first.

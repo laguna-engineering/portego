@@ -219,6 +219,8 @@ export function ArtifactFull({
   // What the reader has already seen. Null until the first load, which
   // announces nothing.
   const newestVersion = useRef<number | null>(null);
+  /** The current version when the frame last loaded, which is what a visit has seen. */
+  const shownVersion = useRef<number | null>(null);
   const knownComments = useRef<Set<string> | null>(null);
   const [versions, setVersions] = useState<ArtifactVersion[]>([]);
   /** The version being viewed. Null means the current version. */
@@ -541,6 +543,13 @@ export function ArtifactFull({
     }
   }, [id]);
 
+  const recordVisit = useCallback(() => {
+    if (shownVersion.current === null) return;
+    markVersionsSeen(id, shownVersion.current).catch(() => {
+      // The bell keeps the items unread, as the server still counts them.
+    });
+  }, [id]);
+
   const loadVersions = useCallback(async () => {
     const attempt = ++versionsRequest.current;
     try {
@@ -556,12 +565,16 @@ export function ArtifactFull({
           setNewVersion(true);
         }
         newestVersion.current = Math.max(seen ?? 0, newest.number);
+        if (seen === null) {
+          shownVersion.current = newest.number;
+          recordVisit();
+        }
       }
     } catch {
       // The version list is supplementary; a failure here leaves the artifact
       // itself, and whatever version was being viewed, on screen.
     }
-  }, [id, currentUserId]);
+  }, [id, currentUserId, recordVisit]);
 
   useEffect(() => {
     void load();
@@ -574,6 +587,14 @@ export function ArtifactFull({
     if (event.type === "reconnected" || (event.type === "artifact.changed" && event.id === id)) {
       void load();
       void loadVersions();
+    }
+    // The page shows what arrived, so the reader has seen it.
+    if (
+      (event.type === "artifact.changed" && event.id === id) ||
+      ((event.type === "comment.changed" || event.type === "entry.changed") &&
+        event.artifactId === id)
+    ) {
+      recordVisit();
     }
   });
 
@@ -986,11 +1007,8 @@ export function ArtifactFull({
                   setComparing(null);
                   setViewedVersionId(null);
                   setFrameKey((key) => key + 1);
-                  if (newestVersion.current !== null) {
-                    markVersionsSeen(id, newestVersion.current).catch(() => {
-                      // The bell keeps the uploads unread, as the server still counts them.
-                    });
-                  }
+                  shownVersion.current = newestVersion.current;
+                  recordVisit();
                 },
               }
             : null
