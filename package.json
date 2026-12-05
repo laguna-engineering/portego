@@ -35,7 +35,7 @@
     "@modelcontextprotocol/sdk": "1.32.1",
     "better-auth": "1.7.12",
     "diff": "9.0.0",
-    "hono": "4.13.11",
+    "hono": "4.13.16",
     "jose": "6.2.3",
     "marked": "18.0.13",
     "parse5": "8.0.1",
