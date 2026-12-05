@@ -279,7 +279,17 @@ export function createOrganizationService(options: {
       // Sent before the folder is gone, while the stream can still tell who
       // reads it.
       publish({ type: "folder.changed", id });
-      const result = store.removeFolder(id);
+      let result: ReturnType<typeof store.removeFolder>;
+      try {
+        result = store.removeFolder(id);
+      } catch (cause) {
+        if (cause instanceof Error && /unique/i.test(cause.message)) {
+          return conflict(
+            "A folder inside it has the same name as a folder in its parent. Rename or move that folder first.",
+          );
+        }
+        throw cause;
+      }
       if (!result) throw new ServiceError("NOT_FOUND", "No such folder.");
       for (const artifactId of result.artifactIds)
         publish({ type: "artifact.changed", id: artifactId });
