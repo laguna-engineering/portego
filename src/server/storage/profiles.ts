@@ -29,6 +29,15 @@ export type HistoryEntry = {
 
 export type Person = { id: string; name: string; joinedAt: number };
 
+/** `githubId` is GitHub's numeric user id, which stays the same when the login changes. */
+export type GitHubAccount = {
+  id: string;
+  githubId: string;
+  login: string;
+  connectedAt: number;
+  updatedAt: number;
+};
+
 export type ProfileStore = {
   avatar: (userId: string) => Avatar | null;
   /** When the avatar last changed, or null if the user has none. */
@@ -61,7 +70,14 @@ export type ProfileStore = {
    * the viewer can open.
    */
   workedOnReadable: (userId: string, viewerId: string, folderScope: FolderScope) => boolean;
+  /** Oldest first. */
+  githubAccounts: (userId: string) => GitHubAccount[];
+  /** False when the user has no GitHub account with that id. */
+  removeGitHubAccount: (userId: string, id: string) => boolean;
 };
+
+// Better Auth writes an ISO string. Rows inserted directly hold epoch ms.
+const epochMs = (value: string | number) => (typeof value === "number" ? value : Date.parse(value));
 
 // Version 1 is the upload that created the artifact.
 const HISTORY = `
@@ -170,10 +186,7 @@ export function createProfileStore(options: { database: Database }): ProfileStor
         )
         .get(userId) as { id: string; name: string; createdAt: string | number } | null;
       if (!row) return null;
-      // Better Auth writes an ISO string. Rows inserted directly hold epoch ms.
-      const joinedAt =
-        typeof row.createdAt === "number" ? row.createdAt : Date.parse(row.createdAt);
-      return { id: row.id, name: row.name, joinedAt };
+      return { id: row.id, name: row.name, joinedAt: epochMs(row.createdAt) };
     },
 
     history({ userId, viewerId, folderScope, kind, offset, limit }) {
@@ -219,6 +232,35 @@ export function createProfileStore(options: { database: Database }): ProfileStor
         )
         .get(...readableBy(viewerId, folderScope), userId, userId, userId);
       return row !== null;
+    },
+
+    githubAccounts(userId) {
+      const rows = database
+        .query(
+          `select id, accountId, githubLogin, createdAt, updatedAt from account
+           where userId = ? and providerId = 'github' order by createdAt, id`,
+        )
+        .all(userId) as {
+        id: string;
+        accountId: string;
+        githubLogin: string;
+        createdAt: string | number;
+        updatedAt: string | number;
+      }[];
+      return rows.map((row) => ({
+        id: row.id,
+        githubId: row.accountId,
+        login: row.githubLogin,
+        connectedAt: epochMs(row.createdAt),
+        updatedAt: epochMs(row.updatedAt),
+      }));
+    },
+
+    removeGitHubAccount(userId, id) {
+      const result = database
+        .query("delete from account where id = ? and userId = ? and providerId = 'github'")
+        .run(id, userId);
+      return result.changes > 0;
     },
   };
 }

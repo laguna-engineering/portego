@@ -171,6 +171,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
         publicLinks: options.artifacts.publicLinks,
         serviceAccounts: options.serviceAccounts !== null,
         ...(teams && { teams: true }),
+        githubAccounts: options.authConfig.github !== null,
       },
       appName: options.authConfig.appName,
     });
