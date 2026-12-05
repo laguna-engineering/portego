@@ -218,7 +218,6 @@ export function App() {
         {route.name === "gallery" ? (
           <div className="library-layout">
             <Library
-              appName={session.appName}
               folderId={route.folderId}
               tagIds={route.tagIds}
               onFilter={(filters) => navigate(galleryPath({ ...route, ...filters }))}

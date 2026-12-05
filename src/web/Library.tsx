@@ -19,13 +19,11 @@ import {
   type Tag,
 } from "./api.ts";
 import { type FolderRow, folderAncestors, visibleFolderRows } from "./folders.ts";
-import { ChevronLeftIcon, ChevronRightIcon, FolderIcon } from "./Icons.tsx";
+import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, HomeIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { ROOT_FOLDER_ID } from "./router.ts";
 
 export type LibraryProps = {
-  /** Names the root of the folder tree. */
-  appName: string;
   /** A folder id, `ROOT_FOLDER_ID`, or `null` for all artifacts. */
   folderId: string | null;
   tagIds: string[];
@@ -186,7 +184,7 @@ type Load =
   | { status: "ready"; folders: Folder[]; rootArtifactCount: number; tags: Tag[] }
   | { status: "error"; message: string };
 
-export function Library({ appName, folderId, tagIds, onFilter, guest = false }: LibraryProps) {
+export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryProps) {
   const panelId = useId();
   const [open, setOpen] = useState(readOpen);
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -447,8 +445,8 @@ export function Library({ appName, folderId, tagIds, onFilter, guest = false }: 
                     aria-pressed={folderId === ROOT_FOLDER_ID}
                     onClick={() => onFilter({ folderId: ROOT_FOLDER_ID })}
                   >
-                    <FolderIcon size={13} />
-                    <span className="library-folder-name">{appName}</span>
+                    <HomeIcon size={13} />
+                    <span className="library-folder-name">Home</span>
                     <span className="library-count">{load.rootArtifactCount}</span>
                   </button>
                 </li>
