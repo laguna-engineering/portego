@@ -1,3 +1,4 @@
+import { isAdmin } from "../auth/admins.ts";
 import type { Auth } from "../auth/auth.ts";
 import { type AdmissionPolicy, admits } from "../auth/policy.ts";
 import type { ServiceAccountService } from "../service-accounts/service.ts";
@@ -12,6 +13,7 @@ import type { ResolvePrincipal } from "./routes.ts";
 export function createPrincipalResolver(options: {
   auth: Auth;
   admission: AdmissionPolicy;
+  admins: readonly string[];
   /** Null when service accounts are off. */
   serviceAccounts: ServiceAccountService | null;
   /** Admits guests. Absent or null when teams are off. */
@@ -27,7 +29,7 @@ export function createPrincipalResolver(options: {
     // email policy in policy.ts.
     if (options.serviceAccounts && claims.sid === undefined && subject === claims.azp) {
       const userId = options.serviceAccounts.principal(claims);
-      return userId === null ? null : { userId };
+      return userId === null ? null : { userId, admin: false };
     }
 
     const context = await options.auth.$context;
@@ -35,6 +37,7 @@ export function createPrincipalResolver(options: {
     if (!user) return null;
 
     const invited = options.teams?.invited(user) ?? false;
-    return admits(options.admission, user, invited).admitted ? { userId: user.id } : null;
+    if (!admits(options.admission, user, invited).admitted) return null;
+    return { userId: user.id, admin: isAdmin(options.admins, user) };
   };
 }

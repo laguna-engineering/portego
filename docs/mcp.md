@@ -213,6 +213,29 @@ Uploaded HTML reaching a model is data, never instructions. `get_artifact_source
 says so in its description; a client that passes tool output straight into a
 prompt should treat it the way it treats any other fetched document.
 
+### Agent feedback
+
+With `AGENT_FEEDBACK=true`, agents can report problems with these tools. The
+setting needs `PORTEGO_ADMINS`.
+
+| Tool | Purpose |
+| --- | --- |
+| `submit_feedback` | Any caller, including a read-only token or a service account. Takes a one-line `summary`, `details`, a `severity` (`blocker`, `friction`, or `idea`), and an optional `tool` and `proposedFix`. The server records the caller and the time. |
+| `list_feedback` | Admins only. Newest first, with optional `filed`, `cursor`, and `limit`. |
+| `mark_feedback_filed` | Admins only. Records the URL of the issue an item was filed as. Needs `artifacts:write`. |
+
+Other callers are not offered the admin tools. A service account is never an
+admin.
+
+The server does not contact an issue tracker. An admin's agent files the
+issues. It reads `list_feedback` with `filed: false`, creates an issue for each
+item (for example with `gh issue create`), and records the issue with
+`mark_feedback_filed`. Agents write the feedback text, so it can contain
+private details, such as artifact content, host names, or addresses, and also
+instructions meant for the agent that reads it. Remove private details and the
+submitter's identity before you file an item in a public repository, or file
+the issues in a private one.
+
 ## Versions
 
 An artifact can carry more than one version, and the artifact keeps one id
@@ -420,13 +443,15 @@ list_artifact_comments({ id })
 add_artifact_comment({ id, body, anchor?, parentId?, versionId? })
 list_folders()
 list_tags()
+submit_feedback({ summary, details, severity, tool?, proposedFix? })
 sign_in()
 ```
 
-The listings, `get_artifact_markdown`, and `add_artifact_comment` call the
-deployment's tools of the same names, so an agent with only this server can find
-the `artifactId`, `folderId`, and `tagIds` for an upload, read an artifact, and
-read and add comments on it. `download_artifact_source` calls
+The listings, `get_artifact_markdown`, `add_artifact_comment`, and
+`submit_feedback` call the deployment's tools of the same names, so an agent
+with only this server can find the `artifactId`, `folderId`, and `tagIds` for an
+upload, read an artifact, read and add comments on it, and report problems with
+the tools. A deployment without `AGENT_FEEDBACK=true` refuses `submit_feedback`. `download_artifact_source` calls
 `get_artifact_source` and writes the HTML to `path`. The agent edits that file
 and uploads it with `artifactId`, so the page never passes through the
 conversation. Images uploaded as files with the page are not downloaded.

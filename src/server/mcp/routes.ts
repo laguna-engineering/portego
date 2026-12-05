@@ -7,13 +7,16 @@ import type { UploadTicketIssuer } from "../artifacts/tickets.ts";
 import type { Auth } from "../auth/auth.ts";
 import { MCP_SCOPES } from "../auth/config.ts";
 import type { OrganizationService } from "../organization/service.ts";
+import type { FeedbackStore } from "../storage/feedback.ts";
 import { registerArtifactTools } from "./tools.ts";
 
 export const SERVER_NAME = "portego";
 export const SERVER_VERSION = "0.1.0";
 
 /** Resolves an access token's subject to an application user, or refuses it. */
-export type ResolvePrincipal = (claims: JWTPayload) => Promise<{ userId: string } | null>;
+export type ResolvePrincipal = (
+  claims: JWTPayload,
+) => Promise<{ userId: string; admin: boolean } | null>;
 
 export type McpHandlerOptions = {
   auth: Auth;
@@ -25,6 +28,8 @@ export type McpHandlerOptions = {
   /** Mints the capability a client uses to upload a file outside this transport. */
   issueUploadTicket: UploadTicketIssuer;
   resolvePrincipal: ResolvePrincipal;
+  /** Null when agent feedback is off. */
+  feedback: FeedbackStore | null;
   /** Hosts and origins this endpoint answers for. Anything else is refused. */
   allowedHosts: string[];
   allowedOrigins: string[];
@@ -79,6 +84,8 @@ export function createMcpHandler(
         service: options.service,
         organization: options.organization,
         userId: principal.userId,
+        admin: principal.admin,
+        feedback: options.feedback,
         webUrl: options.webUrl,
         issueUploadTicket: options.issueUploadTicket,
         scopes: scopesOf(claims),

@@ -25,6 +25,7 @@ import { createActivityStore } from "./storage/activity.ts";
 import { createArtifactStore } from "./storage/artifacts.ts";
 import { createCommentStore } from "./storage/comments.ts";
 import { createEntryStore } from "./storage/entries.ts";
+import { createFeedbackStore } from "./storage/feedback.ts";
 import { applyMigrations } from "./storage/migrations.ts";
 import { createOrganizationStore } from "./storage/organization.ts";
 import { createProfileStore } from "./storage/profiles.ts";
@@ -86,6 +87,7 @@ export type TestServerOptions = {
   serveClient?: boolean;
   serviceAccounts?: boolean;
   teams?: boolean;
+  agentFeedback?: boolean;
   admins?: string[];
   /** Admit every authenticated identity instead of the test domain. */
   allowAll?: boolean;
@@ -105,6 +107,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.admins ? { admins: options.admins } : {}),
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),
+    ...(options.agentFeedback ? { agentFeedback: true } : {}),
     ...(options.allowAll ? { allowAll: true } : {}),
   });
   applyMigrations(database);
@@ -187,6 +190,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     serviceAccounts,
     access,
     teams,
+    feedback: config.agentFeedback ? createFeedbackStore(database) : null,
     ...(vardaAccount === undefined
       ? {}
       : {
@@ -252,6 +256,7 @@ export async function createLiveTestServer(
     publicLinks?: boolean;
     serviceAccounts?: boolean;
     teams?: boolean;
+    agentFeedback?: boolean;
     admins?: string[];
     now?: () => number;
     varda?: TestServerOptions["varda"];
@@ -279,6 +284,7 @@ export async function createLiveTestServer(
     ...(options.publicLinks === undefined ? {} : { publicLinks: options.publicLinks }),
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),
+    ...(options.agentFeedback ? { agentFeedback: true } : {}),
     ...(options.admins ? { admins: options.admins } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.varda ? { varda: options.varda } : {}),

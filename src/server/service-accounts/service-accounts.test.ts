@@ -383,6 +383,7 @@ describe("keeping agents and people apart", () => {
     const resolve = (await import("../mcp/principal.ts")).createPrincipalResolver({
       auth: server.auth,
       admission: { kind: "email-domains", domains: ["acme.example"] },
+      admins: [],
       serviceAccounts: server.serviceAccounts,
     });
     const claims = JSON.parse(
@@ -391,7 +392,7 @@ describe("keeping agents and people apart", () => {
     const personId = String(claims.sub);
     // A token with a session takes the person path, whatever its subject is.
     expect(await resolve({ ...claims, sub: agent.clientId, azp: agent.clientId })).toBeNull();
-    expect(await resolve(claims)).toEqual({ userId: personId });
+    expect(await resolve(claims)).toEqual({ userId: personId, admin: false });
   });
 
   // Nobody can take over a service account through Google or OIDC.

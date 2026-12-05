@@ -69,6 +69,12 @@ const schema = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
+    // true lets agents report problems with the MCP tools, which admins read
+    // with list_feedback. Requires PORTEGO_ADMINS.
+    AGENT_FEEDBACK: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     // The user id of Varda's account. Set, it turns the Varda integration on.
     // docs/varda-integration.md describes it.
     VARDA_ACCOUNT: z.string().min(1).optional(),
