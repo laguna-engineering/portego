@@ -439,7 +439,22 @@ describe("live updates", () => {
     await waitFor(() => expect(screen.queryByText("Second")).toBeNull());
   });
 
-  test("leaves the gallery alone for a comment, which no card shows", async () => {
+  test("updates the comment count when a comment arrives", async () => {
+    let listed = [
+      artifact({ title: "First", seenVersion: 1, commentCount: 0, newCommentCount: 0 }),
+    ];
+    stubFetch(() => ({ body: { items: listed, nextCursor: null } }));
+    renderGallery();
+    await screen.findByText("First");
+    expect(screen.queryByTitle(/comment/)).toBeNull();
+
+    listed = [artifact({ title: "First", seenVersion: 1, commentCount: 1, newCommentCount: 1 })];
+    await announce({ type: "comment.changed", artifactId: "artifact-1" });
+
+    expect(await screen.findByTitle("1 comment, 1 new")).toBeTruthy();
+  });
+
+  test("leaves the gallery alone for a comment on an artifact it does not list", async () => {
     let calls = 0;
     stubFetch(() => {
       calls += 1;
@@ -449,9 +464,86 @@ describe("live updates", () => {
     await screen.findByText("First");
     const before = calls;
 
-    await announce({ type: "comment.changed", artifactId: "artifact-1" });
+    await announce({ type: "comment.changed", artifactId: "elsewhere" });
 
     expect(calls).toBe(before);
+  });
+
+  test("leaves the gallery alone for an entry, which no card shows", async () => {
+    let calls = 0;
+    stubFetch(() => {
+      calls += 1;
+      return { body: { items: [artifact({ title: "First" })], nextCursor: null } };
+    });
+    renderGallery();
+    await screen.findByText("First");
+    const before = calls;
+
+    await announce({ type: "entry.changed", artifactId: "artifact-1" });
+
+    expect(calls).toBe(before);
+  });
+
+  test("marks what the reader never opened, or that has a version since their visit", async () => {
+    stubFetch(() => ({
+      body: {
+        items: [
+          artifact({ id: "artifact-1", title: "Never", seenVersion: null }),
+          artifact({ id: "artifact-2", title: "Behind", seenVersion: 1, versionCount: 3 }),
+          artifact({ id: "artifact-3", title: "Current", seenVersion: 2, versionCount: 2 }),
+        ],
+        nextCursor: null,
+      },
+    }));
+    renderGallery();
+
+    const card = async (title: string) => {
+      const found = (await screen.findByText(title)).closest("li");
+      if (!found) throw new Error("No card");
+      return found;
+    };
+    const never = await card("Never");
+    expect(within(never).getByText("not opened")).toBeDefined();
+    expect(never.className).toContain("unread");
+    expect(within(await card("Behind")).getByText("v3 since your visit")).toBeDefined();
+    const current = await card("Current");
+    expect(current.className).not.toContain("unread");
+    expect(within(current).queryByText(/since your visit|not opened/)).toBeNull();
+  });
+
+  test("shows the live mark in place of the unread mark", async () => {
+    let listed = [artifact({ id: "artifact-1", title: "First", seenVersion: 1 })];
+    stubFetch(() => ({ body: { items: listed, nextCursor: null } }));
+    renderGallery();
+    await screen.findByText("First");
+
+    listed = [artifact({ id: "artifact-2", title: "Second", seenVersion: null }), ...listed];
+    await announce({ type: "artifact.created", id: "artifact-2" });
+
+    const card = (await screen.findByText("Second")).closest("li");
+    if (!card) throw new Error("No card");
+    expect(within(card).getByText("new")).toBeDefined();
+    expect(within(card).queryByText("not opened")).toBeNull();
+    expect(card.className).not.toContain("unread");
+  });
+
+  test("counts every comment, and marks the count when some are new", async () => {
+    stubFetch(() => ({
+      body: {
+        items: [
+          artifact({ id: "artifact-1", title: "Quiet", commentCount: 7, newCommentCount: 0 }),
+          artifact({ id: "artifact-2", title: "Busy", commentCount: 12, newCommentCount: 3 }),
+          artifact({ id: "artifact-3", title: "Empty", commentCount: 0, newCommentCount: 0 }),
+        ],
+        nextCursor: null,
+      },
+    }));
+    renderGallery();
+    await screen.findByText("Empty");
+
+    expect(screen.getByTitle("7 comments").className).toBe("card-comments");
+    expect(screen.getByTitle("12 comments, 3 new").className).toBe("card-comments new");
+    expect(screen.queryAllByTitle(/comment/)).toHaveLength(2);
   });
 
   test("marks an artifact that arrives while the reader watches, until they open it", async () => {

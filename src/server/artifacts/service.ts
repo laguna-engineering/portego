@@ -22,6 +22,7 @@ import type {
   CreateArtifactInput,
   ListResult,
   ListSort,
+  ReadState,
   TagMatch,
 } from "../storage/artifacts.ts";
 import { ContentMissingError, InvalidCursorError } from "../storage/artifacts.ts";
@@ -81,6 +82,9 @@ export type ArtifactSummary = Omit<
     /** Whether anyone with its public link can open it. The link itself is read from its own route. */
     publicLink: boolean;
   };
+
+/** A summary in a list, with what the viewer has seen of it. */
+export type ListedArtifact = ArtifactSummary & ReadState;
 
 export type VersionSummary = Omit<
   ArtifactVersion,
@@ -260,7 +264,7 @@ export type ArtifactService = {
   list: (
     viewer: Viewer,
     input?: ListInput,
-  ) => { items: ArtifactSummary[]; nextCursor: string | null };
+  ) => { items: ListedArtifact[]; nextCursor: string | null };
   get: (id: string, viewer: Viewer) => ArtifactSummary;
   /** Whether `viewer` may read the artifact. False when it does not exist. */
   canRead: (id: string, viewer: Viewer) => boolean;
@@ -452,9 +456,10 @@ function toResult(
   reader: Reader,
 ) {
   return {
-    items: result.items.map((artifact) =>
-      toSummary(artifact, publicLinks, assignments.get(artifact.id), reader),
-    ),
+    items: result.items.map((artifact) => ({
+      ...toSummary(artifact, publicLinks, assignments.get(artifact.id), reader),
+      ...(result.reads.get(artifact.id) as ReadState),
+    })),
     nextCursor: result.nextCursor,
   };
 }

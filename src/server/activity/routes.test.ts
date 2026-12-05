@@ -662,7 +662,7 @@ describe("seen versions", () => {
     return (await feed(sessionCookie)).items.filter((item) => item.seen).map(told);
   }
 
-  test("reads the uploads the reader saw on the page, and not the comments or later versions", async () => {
+  test("reads what the reader saw on the page, and not what came after the visit", async () => {
     const id = await upload("Plan");
     await upload("Plan", id);
     await comment(id, "Looks right");
@@ -671,11 +671,52 @@ describe("seen versions", () => {
     const res = await markSeen(id, 2);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ versionNumber: 2 });
+    // The visit and the next comment must not share a millisecond.
+    await Bun.sleep(2);
     await upload("Plan", id);
+    await comment(id, "One more thing");
 
-    // A comment needs reading on its own, and version 3 came after the refresh.
     expect((await seen()).sort()).toEqual([
       "A Person artifact.created on Plan",
+      "A Person comment.created root on Plan",
+      "A Person version.created v2 on Plan",
+    ]);
+  });
+
+  test("leaves a newer upload unread when the page still shows an older version", async () => {
+    const id = await upload("Plan");
+    await upload("Plan", id);
+    await markSeen(id, 1);
+    await Bun.sleep(2);
+
+    // The page records a visit again when a comment arrives, still on version 1.
+    await comment(id, "Looks right");
+    await Bun.sleep(2);
+    await markSeen(id, 1);
+
+    expect((await seen()).sort()).toEqual([
+      "A Person artifact.created on Plan",
+      "A Person comment.created root on Plan",
+    ]);
+  });
+
+  test("counts the reader's own uploads seen, from any channel", async () => {
+    const id = await upload("Plan");
+    const { ticket } = mintUploadTicket(server.signingSecret, await userId(cookie));
+    const form = new FormData();
+    form.set("file", htmlFile("<p>y</p>"));
+    form.set("title", "Plan");
+    form.set("artifactId", id);
+    const res = await server.app.request("/api/uploads", {
+      method: "POST",
+      headers: { authorization: `Bearer ${ticket}` },
+      body: form,
+    });
+    expect(res.status).toBeLessThan(300);
+    await comment(id, "Done", undefined, reader);
+
+    // An upload is not a visit, so the reader's comment stays unread.
+    expect((await feed(cookie)).items.filter((item) => item.seen).map(told)).toEqual([
       "A Person version.created v2 on Plan",
     ]);
   });
@@ -745,5 +786,59 @@ describe("seen versions", () => {
     stop();
 
     expect(events).toEqual([{ type: "activity.read", userId: await userId(reader) }]);
+  });
+});
+
+describe("what the folder view shows the reader", () => {
+  type Listed = {
+    title: string;
+    seenVersion: number | null;
+    commentCount: number;
+    newCommentCount: number;
+  };
+
+  async function listed(as = reader): Promise<Listed[]> {
+    const res = await server.app.request("/api/artifacts", { headers: { cookie: as } });
+    expect(res.status).toBe(200);
+    const page = (await res.json()) as { items: Listed[] };
+    return page.items.map(({ title, seenVersion, commentCount, newCommentCount }) => ({
+      title,
+      seenVersion,
+      commentCount,
+      newCommentCount,
+    }));
+  }
+
+  test("counts an artifact the reader never opened as unread, with every comment new", async () => {
+    const id = await upload("Plan");
+    await comment(id, "Looks right");
+
+    expect(await listed()).toEqual([
+      { title: "Plan", seenVersion: null, commentCount: 1, newCommentCount: 1 },
+    ]);
+  });
+
+  test("counts comments by others after the visit as new, and the reader's own never", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Looks right");
+    server.artifacts.setCommentSolved(id, root, true, await userId(cookie));
+    await send("POST", `/api/activity/read/artifacts/${id}`, { versionNumber: 1 }, reader);
+    await Bun.sleep(2);
+    await upload("Plan", id);
+    await comment(id, "One more thing");
+    await comment(id, "Mine", undefined, reader);
+
+    expect(await listed()).toEqual([
+      { title: "Plan", seenVersion: 1, commentCount: 3, newCommentCount: 1 },
+    ]);
+  });
+
+  test("counts the uploader's own upload seen without counting it a visit", async () => {
+    const id = await upload("Plan");
+    await comment(id, "Have a look", undefined, reader);
+
+    expect(await listed(cookie)).toEqual([
+      { title: "Plan", seenVersion: 1, commentCount: 1, newCommentCount: 1 },
+    ]);
   });
 });

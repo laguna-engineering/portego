@@ -66,15 +66,17 @@ export type ActivityStore = {
   /** Moves the user's read marker forward to `at`. It never moves back. */
   markRead: (userId: string, at: number) => Date;
   /**
-   * Marks the uploads of an artifact up to version `versionNumber` seen by the
-   * user, and returns the newest version seen. It never moves back. Null when
-   * the artifact has no such version or the user cannot see it.
+   * Records a visit at `at`: marks the uploads of an artifact up to version
+   * `versionNumber` seen by the user, and everything else about it up to
+   * `at`. Returns the newest version seen. Neither marker moves back. Null
+   * when the artifact has no such version or the user cannot see it.
    */
   markVersionsSeen: (
     userId: string,
     artifactId: string,
     versionNumber: number,
     folderScope: FolderScope,
+    at: number,
   ) => number | null;
   subscriptions: SubscriptionStore;
 };
@@ -109,6 +111,9 @@ type Row = {
 // The level on an artifact wins over its folder's. A change to an artifact's
 // public link reaches its creator whatever they follow: it decides who
 // outside the company can read what they made.
+//
+// An upload is seen by version number only. A visit to a page that still
+// shows an older version leaves the newer upload unread.
 const SELECT_ACTIVITY = `
   with recursive watched (folderId, level, viaId) as (
     select folderId, level, folderId from folderSubscriptions where userId = ?
@@ -128,8 +133,10 @@ const SELECT_ACTIVITY = `
       end as byLevel,
       coalesce(parentComment.authorId = ?, 0) as inViewersThread,
       activity.source = 'link' and artifacts.createdBy = ? as linkToCreator,
-      coalesce(activity.source = 'version'
-        and activity.versionNumber <= artifactReads.versionNumber, 0) as seen
+      coalesce(case activity.source
+        when 'version' then activity.versionNumber <= artifactReads.versionNumber
+        else activity.createdAt <= artifactReads.seenAt
+      end, 0) as seen
     from (
       select 'version' as source, id, createdAt, createdBy as actorId, artifactId, inApp,
         number as versionNumber, null as parentId, null as change, null as entryKey
@@ -257,7 +264,7 @@ export function createActivityStore(options: { database: Database }): ActivitySt
       return readAt(userId) as Date;
     },
 
-    markVersionsSeen(userId, artifactId, versionNumber, folderScope) {
+    markVersionsSeen(userId, artifactId, versionNumber, folderScope, at) {
       const exists = database
         .query(
           `select 1 from artifactVersions join artifacts on artifacts.id = artifactVersions.artifactId
@@ -267,12 +274,14 @@ export function createActivityStore(options: { database: Database }): ActivitySt
       if (!exists) return null;
       const row = database
         .query(
-          `insert into artifactReads (userId, artifactId, versionNumber) values (?, ?, ?)
+          `insert into artifactReads (userId, artifactId, versionNumber, seenAt)
+           values (?, ?, ?, ?)
            on conflict (userId, artifactId) do update
-             set versionNumber = max(versionNumber, excluded.versionNumber)
+             set versionNumber = max(versionNumber, excluded.versionNumber),
+               seenAt = max(coalesce(seenAt, 0), excluded.seenAt)
            returning versionNumber`,
         )
-        .get(userId, artifactId, versionNumber) as { versionNumber: number };
+        .get(userId, artifactId, versionNumber, at) as { versionNumber: number };
       return row.versionNumber;
     },
 
