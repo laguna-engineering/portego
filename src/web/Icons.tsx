@@ -211,6 +211,16 @@ export function FolderIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+export function HomeIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Icon width={size} height={size}>
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9" />
+      <path d="M10 21v-6h4v6" />
+    </Icon>
+  );
+}
+
 export function ChevronLeftIcon() {
   return (
     <Icon width="12" height="12">

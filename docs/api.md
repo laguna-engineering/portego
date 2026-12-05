@@ -23,8 +23,8 @@ check an upload before sending it, `features.privateArtifacts`, which is
 false when the deployment turned private artifacts off,
 `features.publicLinks`, which is true when the deployment turned public links
 on, `features.serviceAccounts`, which is true when the deployment turned
-service accounts on, and the deployment's `appName`, which names the root of
-the folder tree. `user.admin` is true for a person listed in `PORTEGO_ADMINS`.
+service accounts on, and the deployment's `appName`. `user.admin` is true for
+a person listed in `PORTEGO_ADMINS`.
 With `TEAMS=true`, it also has `features.teams: true` and `user.guest`.
 
 With `TEAMS=true`, an artifact in a folder the caller cannot read answers

@@ -40,7 +40,6 @@ function renderLibrary(
 ) {
   return render(
     <Library
-      appName="Acme"
       folderId={options.folderId ?? null}
       tagIds={options.tagIds ?? []}
       onFilter={options.onFilter ?? (() => {})}
@@ -65,7 +64,7 @@ describe("folders", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Subfolders of Lampo" }));
     await userEvent.click(screen.getByRole("button", { name: "Subfolders of Launch" }));
-    expect(folderNames()).toEqual(["Acme", "Lampo", "Launch", "Week 1", "Portego"]);
+    expect(folderNames()).toEqual(["Home", "Lampo", "Launch", "Week 1", "Portego"]);
   });
 
   test("starts collapsed and remembers which folders were opened, so a deep tree stays short", async () => {
@@ -73,14 +72,14 @@ describe("folders", () => {
     const first = renderLibrary();
 
     const disclosure = await screen.findByRole("button", { name: "Subfolders of Lampo" });
-    expect(folderNames()).toEqual(["Acme", "Lampo"]);
+    expect(folderNames()).toEqual(["Home", "Lampo"]);
     await userEvent.click(disclosure);
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     first.unmount();
 
     renderLibrary();
     await screen.findByText("Launch");
-    expect(folderNames()).toEqual(["Acme", "Lampo", "Launch"]);
+    expect(folderNames()).toEqual(["Home", "Lampo", "Launch"]);
   });
 
   test("opens the ancestors of the selected folder, so the selection is never hidden", async () => {
@@ -98,7 +97,7 @@ describe("folders", () => {
     await act(async () => {
       StubEventSource.last?.send({ type: "folder.changed", id: "lampo" });
     });
-    expect(folderNames()).toEqual(["Acme", "Lampo"]);
+    expect(folderNames()).toEqual(["Home", "Lampo"]);
   });
 
   test("shows each folder's count and marks the selected folder", async () => {
@@ -117,7 +116,7 @@ describe("folders", () => {
     const filtered: Filter[] = [];
     renderLibrary({ folderId: ROOT_FOLDER_ID, onFilter: (filters) => filtered.push(filters) });
 
-    const root = await screen.findByRole("button", { name: /Acme/, pressed: true });
+    const root = await screen.findByRole("button", { name: /Home/, pressed: true });
     expect(root.textContent).toContain("4");
     // All artifacts is a separate view, so it is not selected at the root.
     expect(screen.getByRole("button", { name: "All artifacts" }).getAttribute("aria-pressed")).toBe(
@@ -200,7 +199,7 @@ describe("new folders", () => {
 
     await screen.findByText("Launch");
     expect(posted).toEqual([{ name: "Launch", parentId: "lampo" }]);
-    expect(folderNames()).toEqual(["Acme", "Lampo", "Launch"]);
+    expect(folderNames()).toEqual(["Home", "Lampo", "Launch"]);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "New folder" })),
     );
@@ -408,7 +407,7 @@ describe("dropping artifacts and folders", () => {
     renderLibrary();
     await screen.findByText("Lampo");
 
-    dropOn(row("Acme"), "a1");
+    dropOn(row("Home"), "a1");
     const lampo = row("Lampo");
     layOut(lampo);
     dropOn(lampo, "a2", 119);
@@ -464,7 +463,7 @@ describe("dropping artifacts and folders", () => {
     await screen.findByText("Lampo");
 
     drag(row("Lampo"), "a1");
-    drag(row("Acme"), "a1");
+    drag(row("Home"), "a1");
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(screen.queryByText("Launch")).toBeNull();
   });
@@ -511,7 +510,7 @@ describe("dropping artifacts and folders", () => {
     await screen.findByText("Press");
 
     pickUp("Press");
-    dropOn(row("Acme"), "folder:press");
+    dropOn(row("Home"), "folder:press");
 
     await waitFor(() =>
       expect(moves).toEqual([{ artifactId: "folder:press", body: { parentId: null } }]),
