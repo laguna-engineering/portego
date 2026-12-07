@@ -23,8 +23,8 @@ check an upload before sending it, `features.privateArtifacts`, which is
 false when the deployment turned private artifacts off,
 `features.publicLinks`, which is true when the deployment turned public links
 on, `features.serviceAccounts`, which is true when the deployment turned
-service accounts on, and the deployment's `appName`, which names the root of
-the folder tree. `user.admin` is true for a person listed in `PORTEGO_ADMINS`.
+service accounts on, and the deployment's `appName`. `user.admin` is true for
+a person listed in `PORTEGO_ADMINS`.
 With `TEAMS=true`, it also has `features.teams: true` and `user.guest`.
 
 With `TEAMS=true`, an artifact in a folder the caller cannot read answers
@@ -76,7 +76,7 @@ A guest gets `null` for every `email` field. The rules are in
 | `GET` | `/api/events` | Subscribe to changes, as Server-Sent Events |
 | `GET` | `/api/activity` | Recent activity on every artifact, and when you last read it |
 | `POST` | `/api/activity/read` | Mark the activity read up to now |
-| `POST` | `/api/activity/read/artifacts/:id` | Mark an artifact's uploads read up to one version |
+| `POST` | `/api/activity/read/artifacts/:id` | Record a visit to an artifact's page |
 | `POST` | `/api/integrations/varda/github` | GitHub webhook for the Varda integration, signed, no session |
 | `GET` | `/api/integrations/varda/stream` | The Varda integration's events, for Varda's account, with a bearer token |
 | `POST` | `/api/integrations/varda/ack` | Acknowledge Varda integration events |
@@ -96,6 +96,13 @@ at most).
 Omit `folderId` and `tagId` for the global listing, which includes artifacts
 regardless of their folder or tags. The web client opens on `folderId=root`
 instead and offers the global listing as "All artifacts".
+
+Each listed artifact also says what the caller has seen of it. `seenVersion` is
+the newest version they opened in the web app or uploaded themselves, or null
+if they have done neither. `commentCount` counts every comment, solved threads
+included. `newCommentCount` counts comments by others made after the caller's
+last visit to the artifact's page in the web app, or all of them if there was
+none. Reading an artifact through the API or MCP is not a visit.
 
 `GET /api/folders` returns `folders` and `rootArtifactCount`, the number of
 artifacts in no folder.
@@ -450,14 +457,19 @@ status, link, or thread change, or entry write. An entry gets a new `id` each ti
 last called `POST /api/activity/read`, or null if never; items after it are
 unread, except those with `seen`. The read marker is per user and only moves forward.
 
-`seen` is true on an upload (`artifact.created` or `version.created`) whose
-version the caller has marked seen. The web app does this when the reader
-refreshes an artifact's page to show a new version. `POST
-/api/activity/read/artifacts/:id` with `{ "versionNumber": 3 }` marks versions
-1 to 3 of that artifact seen and returns `{ "versionNumber": 3 }`, the newest
-version seen. This marker is per user and artifact, and only moves forward. It
-leaves the artifact's comments, status changes, and entries unread. An unknown
-version, or an artifact the caller cannot see, is `NOT_FOUND`.
+`POST /api/activity/read/artifacts/:id` with `{ "versionNumber": 3 }` records a
+visit to the artifact. The web app calls it each time it shows an artifact's
+page, with the version the page shows, and again when the page shows a change
+that arrived while it was open. It marks versions 1 to 3 seen and returns
+`{ "versionNumber": 3 }`, the newest version seen. It also records the time of
+the visit. Both markers are per user and artifact, and only move forward. An
+unknown version, or an artifact the caller cannot see, is `NOT_FOUND`.
+
+`seen` is true on an upload (`artifact.created` or `version.created`) at or
+below the newest version seen, and on any other item made at or before the
+last visit. A visit to a page that still shows an older version leaves the
+newer uploads unread. A user's own uploads count as seen, from any channel,
+but they are not a visit.
 
 `reason` says why an item reaches the caller: `uploaded`, `commented`, or
 `chosen` for a level set on the artifact, `folder` (with `folder`, the watched

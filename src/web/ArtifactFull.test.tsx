@@ -424,6 +424,8 @@ describe("organizing", () => {
     const sent: Sent[] = [];
     let current = start;
     stubFetch((path, init) => {
+      // The page records the reader's visit, which organizes nothing.
+      if (path.startsWith("/api/activity/read/")) return { body: { versionNumber: 1 } };
       if (init?.method && init.method !== "GET") {
         const body = JSON.parse(String(init.body));
         sent.push({ path, method: init.method, body });
@@ -1588,7 +1590,7 @@ describe("change notices", () => {
 
   test("refreshing marks the new version seen, so the bell stops counting it", async () => {
     const lists = { versions: [version({ creator: someoneElse })], comments: [] };
-    const marked: unknown[] = [];
+    const marked: { versionNumber: number }[] = [];
     const json = (body: unknown) =>
       Promise.resolve(
         new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }),
@@ -1608,7 +1610,7 @@ describe("change notices", () => {
           actor: { id: someoneElse.id, name: someoneElse.name },
           artifact: { id: "artifact-1", title: "Sales chart" },
           reason: { kind: "commented" },
-          seen: marked.length > 0,
+          seen: marked.some((mark) => mark.versionNumber === 2),
         };
         return json({ items: lists.versions.length > 1 ? [upload] : [], readAt: null });
       }
@@ -1621,11 +1623,46 @@ describe("change notices", () => {
     await announce({ type: "artifact.changed", id: "artifact-1" });
     await screen.findByRole("button", { name: "Notifications, unread" });
     await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(marked).toEqual([{ versionNumber: 2 }]));
+    // The visit on load and the one when the upload arrived keep to version 1.
+    await waitFor(() =>
+      expect(marked).toEqual([{ versionNumber: 1 }, { versionNumber: 1 }, { versionNumber: 2 }]),
+    );
     // The server announces the mark on the reader's streams, this page's included.
     await announce({ type: "activity.read" });
 
     expect(await screen.findByRole("button", { name: "Notifications" })).toBeDefined();
+  });
+
+  test("records a visit on load and when a comment arrives, so the bell and the folder view clear", async () => {
+    const lists = { versions: [version()], comments: [comment()] };
+    const marked: unknown[] = [];
+    const json = (body: unknown) =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }),
+      );
+    stubFetchWith((path, init) => {
+      const base = path.split("?")[0] ?? path;
+      if (base === "/api/activity/read/artifacts/artifact-1" && init?.method === "POST") {
+        marked.push(JSON.parse(String(init.body)));
+        return json({ versionNumber: 1 });
+      }
+      if (base.endsWith("/versions")) return json({ versions: lists.versions });
+      if (base.endsWith("/comments")) return json({ comments: lists.comments });
+      return json(answer(path).body);
+    });
+    renderFull();
+    await waitFor(() => expect(marked).toEqual([{ versionNumber: 1 }]));
+
+    lists.comments = [...lists.comments, comment({ id: "comment-2", body: "One more thing" })];
+    await announce({ type: "comment.changed", artifactId: "artifact-1" });
+    await announce({ type: "comment.changed", artifactId: "artifact-2" });
+
+    await waitFor(() => expect(marked).toEqual([{ versionNumber: 1 }, { versionNumber: 1 }]));
+
+    // After a break the page reloads and shows what arrived meanwhile.
+    await announce({ type: "reconnected" });
+
+    await waitFor(() => expect(marked).toHaveLength(3));
   });
 
   test("tells the reader who commented, but not about the comments already there", async () => {

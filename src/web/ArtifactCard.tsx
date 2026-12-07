@@ -2,7 +2,7 @@ import { type DragEvent, useEffect, useRef } from "react";
 import type { Artifact } from "./api.ts";
 import { excerpt, formatBytes } from "./format.ts";
 import type { ChangeMark } from "./Gallery.tsx";
-import { TickIcon } from "./Icons.tsx";
+import { CommentIcon, TickIcon } from "./Icons.tsx";
 import { RelativeTime } from "./RelativeTime.tsx";
 import { artifactPath } from "./router.ts";
 
@@ -41,6 +41,20 @@ export function mark(id: string): string {
   return `var(--mark-${(hash % 4) + 1})`;
 }
 
+/** Why the reader should open the artifact again, or null. Unknown outside a list. */
+function unreadReason(artifact: Artifact): string | null {
+  if (artifact.seenVersion === null) return "not opened";
+  if (artifact.seenVersion !== undefined && artifact.seenVersion < artifact.versionCount) {
+    return `v${artifact.versionCount} since your visit`;
+  }
+  return null;
+}
+
+function commentsLabel(comments: number, newComments: number): string {
+  const total = `${comments} ${comments === 1 ? "comment" : "comments"}`;
+  return newComments > 0 ? `${total}, ${newComments} new` : total;
+}
+
 /** Drags a copy of the card with a count of the other artifacts on it. */
 function showDragCount(event: DragEvent<HTMLAnchorElement>, others: number) {
   const card = event.currentTarget.parentElement;
@@ -73,6 +87,10 @@ export function ArtifactCard({
   const draggedAll = useRef(false);
   const selected = selection.includes(artifact.id);
   const selecting = selection.length > 0;
+  // A live change mark says more, so it replaces the unread mark.
+  const unread = change ? null : unreadReason(artifact);
+  const comments = artifact.commentCount ?? 0;
+  const newComments = artifact.newCommentCount ?? 0;
 
   function cancelPress() {
     if (press.current) window.clearTimeout(press.current.timer);
@@ -87,7 +105,9 @@ export function ArtifactCard({
   );
 
   return (
-    <li className={`card${selected ? " selected" : ""}${change ? " changed" : ""}`}>
+    <li
+      className={`card${selected ? " selected" : ""}${change ? " changed" : ""}${unread ? " unread" : ""}`}
+    >
       <a
         className="card-link"
         href={artifactPath(artifact.id)}
@@ -160,6 +180,7 @@ export function ArtifactCard({
             {change ? (
               <span className="badge change">{change === "new" ? "new" : "new version"}</span>
             ) : null}
+            {unread ? <span className="badge unread">{unread}</span> : null}
             {artifact.versionCount > 1 ? (
               <span className="badge">v{artifact.versionCount}</span>
             ) : null}
@@ -180,6 +201,20 @@ export function ArtifactCard({
               </>
             ) : null}{" "}
             · {formatBytes(artifact.byteSize)}
+            {comments > 0 ? (
+              <span
+                className={newComments > 0 ? "card-comments new" : "card-comments"}
+                title={commentsLabel(comments, newComments)}
+              >
+                <CommentIcon />
+                {comments}
+                <span className="card-comments-label">
+                  {" "}
+                  {comments === 1 ? "comment" : "comments"}
+                  {newComments > 0 ? `, ${newComments} new` : ""}
+                </span>
+              </span>
+            ) : null}
           </span>
         </span>
       </a>

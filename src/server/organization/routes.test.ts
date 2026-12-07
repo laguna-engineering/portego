@@ -99,6 +99,27 @@ describe("folders", () => {
     });
   });
 
+  test("refuses a deletion whose children would clash with a sibling name, and keeps the tree", async () => {
+    await createFolder("Varda");
+    const parent = await createFolder("Frontend");
+    const child = await createFolder("varda", parent);
+
+    const deleted = await server.app.request(`/api/folders/${parent}`, {
+      method: "DELETE",
+      headers: headers(),
+    });
+    expect(deleted.status).toBe(400);
+    const body = (await deleted.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("INVALID_INPUT");
+    expect(body.error.message).not.toMatch(/constraint/i);
+
+    const folders = await server.app.request("/api/folders", { headers: { cookie } });
+    const { folders: rows } = (await folders.json()) as {
+      folders: { id: string; parentId: string | null }[];
+    };
+    expect(rows.find((row) => row.id === child)?.parentId).toBe(parent);
+  });
+
   test("keeps folder names unique among siblings, ignoring case", async () => {
     await createFolder("Research");
     const duplicate = await server.app.request("/api/folders", {
