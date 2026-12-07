@@ -186,7 +186,22 @@ export type ListOptions = {
   folderScope?: FolderScope;
 };
 
-export type ListResult = { items: Artifact[]; nextCursor: string | null };
+/** What the viewer has seen of a listed artifact. */
+export type ReadState = {
+  /** The newest version they opened or uploaded. Null if they never did. */
+  seenVersion: number | null;
+  /** Every comment, solved threads included. */
+  commentCount: number;
+  /** Comments by others since their last visit. */
+  newCommentCount: number;
+};
+
+export type ListResult = {
+  items: Artifact[];
+  nextCursor: string | null;
+  /** By artifact id. Without a viewer nothing is seen and nothing is new. */
+  reads: Map<string, ReadState>;
+};
 
 export const DEFAULT_PAGE_SIZE = 24;
 export const MAX_PAGE_SIZE = 100;
@@ -437,6 +452,35 @@ export function createArtifactStore(options: {
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
+  const readStates = (viewerId: string | null, ids: string[]): Map<string, ReadState> => {
+    if (ids.length === 0) return new Map();
+    const rows = database
+      .query(
+        `select artifacts.id, artifactReads.versionNumber as seenVersion,
+           (select count(*) from artifactComments
+             where artifactComments.artifactId = artifacts.id) as commentCount,
+           (select count(*) from artifactComments
+             where artifactComments.artifactId = artifacts.id and artifactComments.authorId != ?
+               and artifactComments.createdAt > coalesce(artifactReads.seenAt, 0)) as newCommentCount
+         from artifacts left join artifactReads
+           on artifactReads.artifactId = artifacts.id and artifactReads.userId = ?
+         where artifacts.id in (${ids.map(() => "?").join(", ")})`,
+      )
+      .all(viewerId, viewerId, ...ids) as (ReadState & { id: string })[];
+    return new Map(rows.map(({ id, ...state }) => [id, state]));
+  };
+
+  // An upload counts as seen by its uploader, whatever the channel. It is not
+  // a visit, so seenAt stays as it is.
+  const markUploadSeen = (userId: string, artifactId: string, versionNumber: number) =>
+    database
+      .query(
+        `insert into artifactReads (userId, artifactId, versionNumber) values (?, ?, ?)
+         on conflict (userId, artifactId) do update
+           set versionNumber = max(versionNumber, excluded.versionNumber)`,
+      )
+      .run(userId, artifactId, versionNumber);
+
   const insertImage = () =>
     database.query(
       `insert into artifactImages (versionId, name, storageKey, sha256, contentType, byteSize)
@@ -566,6 +610,7 @@ export function createArtifactStore(options: {
             reason: "uploaded",
             at: now,
           });
+          markUploadSeen(input.createdBy, id, 1);
           insertImages(id, images);
           storeVersionText(id, stored.sha256, input, now);
         })();
@@ -619,6 +664,7 @@ export function createArtifactStore(options: {
             reason: "uploaded",
             at: now,
           });
+          markUploadSeen(input.createdBy, input.artifactId, last.number + 1);
           insertImages(id, images);
           storeVersionText(id, stored.sha256, input, now);
           const description = input.description === undefined ? "artifacts.description" : "?";
@@ -832,6 +878,10 @@ export function createArtifactStore(options: {
       return {
         items: page.map(toArtifact),
         nextCursor: rows.length > limit && last ? encodeCursor(last, sort) : null,
+        reads: readStates(
+          listOptions.viewerId,
+          page.map((row) => row.id),
+        ),
       };
     },
 

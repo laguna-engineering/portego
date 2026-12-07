@@ -57,6 +57,7 @@ export function activityRoutes(
       c.req.param("id"),
       versionNumber as number,
       scopeOf(userId),
+      Date.now(),
     );
     if (seen === null) throw new ServiceError("NOT_FOUND", "No such version.");
     publish({ type: "activity.read", userId });

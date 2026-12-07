@@ -407,6 +407,11 @@ label {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* The badge tells it apart from a hovered card, which has the same border. */
+.card.unread {
+  border-color: var(--accent);
+}
+
 .card-link {
   display: grid;
   grid-template-columns: 2.75rem 1fr;
@@ -453,6 +458,30 @@ label {
 .card-meta {
   font-size: 0.72rem;
   color: var(--ink-muted);
+}
+
+.card-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.card-comments .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.card-comments.new {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .more {
@@ -805,7 +834,8 @@ label {
   color: var(--accent-ink);
 }
 
-.badge.solved {
+.badge.solved,
+.badge.unread {
   border-color: color-mix(in oklab, var(--accent) 60%, transparent);
   color: var(--accent);
 }
@@ -2651,7 +2681,8 @@ button.danger {
   user-select: none;
 }
 
-.card-selected {
+.card-selected,
+.card-comments-label {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -211,3 +211,56 @@ describe("015-subscriptions", () => {
     ]);
   });
 });
+
+describe("027-artifact-visits", () => {
+  test("marks every artifact a user can see as visited at its current version, so nothing reads as unread on day one", () => {
+    const db = database();
+    appliedMigrations(db);
+    const before = migrations.findIndex((migration) => migration.id === "027-artifact-visits");
+    for (const migration of migrations.slice(0, before)) {
+      db.exec(migration.sql);
+      db.query("insert into schema_migrations (id, appliedAt) values (?, ?)").run(migration.id, 1);
+    }
+    for (const id of ["owner", "reader"]) {
+      db.query('insert into "user" (id) values (?)').run(id);
+    }
+    const artifact = db.query(
+      `insert into artifacts
+         (id, title, originalFilename, storageKey, sha256, byteSize, createdBy, createdAt, updatedAt,
+          visibility)
+       values (?, 't', 'f.html', ?, 'sha', 1, 'owner', 1, 1, ?)`,
+    );
+    artifact.run("shared", "ab/cd/shared.html", "shared");
+    artifact.run("hidden", "ab/cd/hidden.html", "private");
+    const version = db.query(
+      `insert into artifactVersions
+         (id, artifactId, number, originalFilename, storageKey, sha256, byteSize, createdBy, createdAt)
+       values (?, ?, ?, 'f.html', ?, 'sha', 1, 'owner', 1)`,
+    );
+    version.run("shared", "shared", 1, "ab/cd/shared.html");
+    version.run("shared-2", "shared", 2, "ab/cd/shared-2.html");
+    version.run("hidden", "hidden", 1, "ab/cd/hidden.html");
+    // Seen on the page before the upgrade, one version behind.
+    db.query(
+      "insert into artifactReads (userId, artifactId, versionNumber) values ('reader', 'shared', 1)",
+    ).run();
+    const started = Date.now();
+
+    applyMigrations(db);
+
+    const rows = db
+      .query(
+        "select userId, artifactId, versionNumber, seenAt from artifactReads order by userId, artifactId",
+      )
+      .all() as { userId: string; artifactId: string; versionNumber: number; seenAt: number }[];
+    expect(rows.map(({ seenAt: _, ...row }) => row)).toEqual([
+      { userId: "owner", artifactId: "hidden", versionNumber: 1 },
+      { userId: "owner", artifactId: "shared", versionNumber: 2 },
+      { userId: "reader", artifactId: "shared", versionNumber: 2 },
+    ]);
+    for (const row of rows) {
+      expect(row.seenAt).toBeGreaterThanOrEqual(started - 1000);
+      expect(row.seenAt).toBeLessThanOrEqual(Date.now() + 1000);
+    }
+  });
+});

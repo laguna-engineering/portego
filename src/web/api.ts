@@ -46,6 +46,12 @@ export type Artifact = {
   /** Null when the artifact is unfiled. */
   folder: { id: string; name: string; parentId: string | null } | null;
   tags: { id: string; name: string }[];
+  /** Only in a list. The newest version the reader opened or uploaded, null if none. */
+  seenVersion?: number | null;
+  /** Only in a list. Every comment, solved threads included. */
+  commentCount?: number;
+  /** Only in a list. Comments by others since the reader's last visit. */
+  newCommentCount?: number;
 };
 
 /** One upload of an artifact's bytes. `sha256`, `byteSize` and
@@ -690,7 +696,7 @@ export function markActivityRead(): Promise<{ readAt: string }> {
   return request<{ readAt: string }>("/api/activity/read", { method: "POST" });
 }
 
-/** Marks the uploads of an artifact up to `versionNumber` read in the reader's bell. */
+/** Records a visit to an artifact's page that shows version `versionNumber`. */
 export function markVersionsSeen(
   artifactId: string,
   versionNumber: number,
