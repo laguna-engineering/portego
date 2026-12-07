@@ -23,9 +23,10 @@ code.
 | `GOOGLE_HOSTED_DOMAIN` | Google Workspace domain, enforced against the `hd` claim. |
 | `APP_URL` | Public origin. Callback URLs are built from it. |
 | `SESSION_SECRET` | Signing key. Required in production. |
-| `PORTEGO_ADMINS` | Addresses of the admins, comma separated. Required by `SERVICE_ACCOUNTS` and `TEAMS`. |
+| `PORTEGO_ADMINS` | Addresses of the admins, comma separated. Required by `SERVICE_ACCOUNTS`, `TEAMS`, and `AGENT_FEEDBACK`. |
 | `SERVICE_ACCOUNTS` | `true` lets agents sign in with a key pair. See [Service accounts](#service-accounts). |
 | `TEAMS` | `true` lets admins restrict folders to teams and invite guests. See [Invited guests](#invited-guests). |
+| `AGENT_FEEDBACK` | `true` lets agents report problems with the MCP tools, and admins read the reports. See [Agent feedback](mcp.md#agent-feedback). |
 
 Startup fails, with every problem listed at once, when an enabled provider has
 no credentials, when a provider id is unknown, or when the admission policy

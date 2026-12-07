@@ -37,6 +37,7 @@ export type AuthConfig = {
   admins: readonly string[];
   serviceAccounts: boolean;
   teams: boolean;
+  agentFeedback: boolean;
 };
 
 const COOKIE_PREFIX = "portego";
@@ -88,6 +89,9 @@ export function parseAuthConfig(env: Env, source: EnvSource): AuthConfig {
   if (env.TEAMS && admins.length === 0) {
     errors.push("TEAMS=true needs PORTEGO_ADMINS, or nobody could manage teams");
   }
+  if (env.AGENT_FEEDBACK && admins.length === 0) {
+    errors.push("AGENT_FEEDBACK=true needs PORTEGO_ADMINS, or nobody could read the feedback");
+  }
 
   const dynamicRegistration = readBoolean(source.MCP_ALLOW_DYNAMIC_CLIENT_REGISTRATION);
   if (!dynamicRegistration.ok) {
@@ -118,6 +122,7 @@ export function parseAuthConfig(env: Env, source: EnvSource): AuthConfig {
     admins,
     serviceAccounts: env.SERVICE_ACCOUNTS,
     teams: env.TEAMS,
+    agentFeedback: env.AGENT_FEEDBACK,
   };
 }
 

@@ -37,6 +37,7 @@ import { serviceAccountRoutes } from "./service-accounts/routes.ts";
 import type { ServiceAccountService } from "./service-accounts/service.ts";
 import { pageMeta, withSocialTags } from "./social.ts";
 import type { ActivityStore } from "./storage/activity.ts";
+import type { FeedbackStore } from "./storage/feedback.ts";
 import type { ProfileStore } from "./storage/profiles.ts";
 import { invitationRoutes, teamRoutes } from "./teams/routes.ts";
 import type { TeamService } from "./teams/service.ts";
@@ -69,6 +70,8 @@ export type AppOptions = {
   access?: AccessService;
   /** Absent or null when TEAMS is off. Its routes then do not exist. */
   teams?: TeamService | null;
+  /** Absent or null when AGENT_FEEDBACK is off. The feedback tools then do not exist. */
+  feedback?: FeedbackStore | null;
   /** The Varda integration. Without it, its routes do not exist. */
   varda?: VardaOptions;
 };
@@ -119,6 +122,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   const resolvePrincipal = createPrincipalResolver({
     auth: options.auth,
     admission: options.authConfig.admission,
+    admins: options.authConfig.admins,
     serviceAccounts: options.serviceAccounts,
     teams: options.teams ?? null,
   });
@@ -130,6 +134,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     webUrl: (id) => `${appOrigin}/a/${encodeURIComponent(id)}`,
     issueUploadTicket: createUploadTicketIssuer({ secret: options.signingSecret, appOrigin }),
     resolvePrincipal,
+    feedback: options.feedback ?? null,
     allowedHosts: [new URL(options.authConfig.baseURL).host],
     allowedOrigins: [appOrigin],
   });

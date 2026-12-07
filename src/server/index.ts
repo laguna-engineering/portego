@@ -14,6 +14,7 @@ import { createActivityStore } from "./storage/activity.ts";
 import { createArtifactStore } from "./storage/artifacts.ts";
 import { createCommentStore } from "./storage/comments.ts";
 import { createEntryStore } from "./storage/entries.ts";
+import { createFeedbackStore } from "./storage/feedback.ts";
 import { createOrganizationStore } from "./storage/organization.ts";
 import { createProfileStore } from "./storage/profiles.ts";
 import { createSearchStore } from "./storage/search.ts";
@@ -94,6 +95,7 @@ const app = createApp({
   serviceAccounts,
   access,
   teams,
+  feedback: authConfig.agentFeedback ? createFeedbackStore(database) : null,
   ...(varda
     ? {
         varda: {

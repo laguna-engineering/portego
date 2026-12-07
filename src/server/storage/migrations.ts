@@ -548,6 +548,26 @@ export const migrations: readonly Migration[] = [
         set versionNumber = excluded.versionNumber, seenAt = excluded.seenAt;
     `,
   },
+  {
+    // What agents report about the MCP tools. An admin files each item as an
+    // issue elsewhere and records its URL here.
+    id: "028-feedback",
+    sql: `
+      create table feedback (
+        id text not null primary key,
+        summary text not null,
+        details text not null,
+        tool text,
+        proposedFix text,
+        severity text not null check (severity in ('blocker', 'friction', 'idea')),
+        createdBy text not null references "user" ("id"),
+        createdAt integer not null,
+        issueUrl text,
+        filedBy text references "user" ("id"),
+        filedAt integer
+      );
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

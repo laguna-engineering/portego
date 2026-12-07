@@ -117,7 +117,8 @@ you must run.
 
 The tools create a draft in the active style, finalize and validate it, upload
 HTML or Markdown, download an artifact's HTML, search and read artifacts, read
-and add comments, and list folders and tags.
+and add comments, list folders and tags, and report problems with the tools to
+the deployment's admins.
 [docs/mcp.md](https://github.com/laguna-engineering/portego/blob/main/docs/mcp.md#uploading-from-an-agent-that-cannot-spend-a-ticket)
 lists them.
 
