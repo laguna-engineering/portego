@@ -185,7 +185,7 @@ export function fetchProviders(): Promise<Provider[]> {
 }
 
 export function fetchArtifacts(
-  options: GalleryFilters & { cursor?: string | null },
+  options: GalleryFilters & { cursor?: string | null; limit?: number },
 ): Promise<Page> {
   const search = new URLSearchParams();
   if (options.query) search.set("q", options.query);
@@ -195,6 +195,7 @@ export function fetchArtifacts(
   if (options.folderId) search.set("folderId", options.folderId);
   for (const tagId of options.tagIds ?? []) search.append("tagId", tagId);
   if (options.cursor) search.set("cursor", options.cursor);
+  if (options.limit) search.set("limit", String(options.limit));
   const suffix = search.size > 0 ? `?${search}` : "";
   return request<Page>(`/api/artifacts${suffix}`);
 }

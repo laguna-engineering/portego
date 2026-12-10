@@ -55,6 +55,30 @@ function noteChanges(loaded: Artifact[], shown: Map<string, string>, created: Se
   }
 }
 
+/** The server caps pages at this size. */
+const MAX_PAGE_SIZE = 100;
+const MIN_PAGE_SIZE = 12;
+/** From `.cards` in app.css. */
+const CARD_MIN_WIDTH_REM = 17;
+const CARD_GAP_REM = 0.85;
+/** The shortest card plus the gap, so a page never ends inside the area that loads the next one. */
+const ROW_HEIGHT_REM = 6.75;
+/** How far below the screen the next page starts loading. */
+const LOAD_AHEAD_PX = 300;
+
+/** Enough cards to fill the screen in whole rows. */
+function pageSize(gallery: HTMLElement | null): number {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const width = gallery?.clientWidth ?? window.innerWidth;
+  const columns = Math.max(
+    1,
+    Math.floor((width + CARD_GAP_REM * rem) / ((CARD_MIN_WIDTH_REM + CARD_GAP_REM) * rem)),
+  );
+  const rows = Math.ceil((window.innerHeight + LOAD_AHEAD_PX) / (ROW_HEIGHT_REM * rem));
+  const size = Math.min(columns * rows, Math.floor(MAX_PAGE_SIZE / columns) * columns);
+  return Math.max(size, MIN_PAGE_SIZE);
+}
+
 export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
   const { query, status, archived, sort, folderId } = filters;
   // The route builds a new array on every navigation. Ids have no commas, so
@@ -79,6 +103,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
   const request = useRef(0);
   const shownVersions = useRef(new Map<string, string>());
   const created = useRef(new Set<string>());
+  const section = useRef<HTMLElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
 
   const loadFirstPage = useCallback(
     async (quiet = false) => {
@@ -99,6 +125,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
           sort,
           folderId,
           tagIds: tagKey === "" ? [] : tagKey.split(","),
+          limit: pageSize(section.current),
         });
         // A slower earlier request must not overwrite a later one.
         if (attempt !== request.current) return;
@@ -208,6 +235,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
 
   async function loadMore() {
     if (!cursor) return;
+    const attempt = request.current;
     setLoadingMore(true);
     setMoreProblem(null);
     try {
@@ -219,19 +247,53 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
         folderId,
         tagIds: filters.tagIds,
         cursor,
+        limit: pageSize(section.current),
       });
+      // A page of the previous filters must not join the new list.
+      if (attempt !== request.current) return;
       noteChanges(page.items, shownVersions.current, created.current);
       setMarks(new Map(changeMarks));
       setItems((current) => [...current, ...page.items]);
       setCursor(page.nextCursor);
       setExpanded(true);
     } catch (error) {
+      if (attempt !== request.current) return;
       // The artifacts already on the page stay. Only the next page failed.
       setMoreProblem(error instanceof ApiError ? error.message : "Could not load more artifacts.");
     } finally {
       setLoadingMore(false);
     }
   }
+
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+
+  // Observing again after every page also catches a button still in view once
+  // the page has loaded. After a failure the button waits for a click, so a
+  // failing server is not asked again and again.
+  useEffect(() => {
+    const button = more.current;
+    if (
+      !button ||
+      !cursor ||
+      load.status !== "ready" ||
+      loadingMore ||
+      moreProblem ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMoreRef.current();
+      },
+      // A gallery past its first page stops refreshing itself on live
+      // updates, so the first page must reach past this margin.
+      { rootMargin: `0px 0px ${LOAD_AHEAD_PX}px 0px` },
+    );
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [cursor, load.status, loadingMore, moreProblem]);
 
   function open(id: string) {
     changeMarks.delete(id);
@@ -242,7 +304,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
   const watchedFolderId = folderId !== null && folderId !== ROOT_FOLDER_ID ? folderId : null;
 
   return (
-    <section className={selecting ? "gallery selecting" : "gallery"}>
+    <section ref={section} className={selecting ? "gallery selecting" : "gallery"}>
       {watchedFolderId ? (
         <div className="gallery-controls">
           <FolderWatch folderId={watchedFolderId} />
@@ -446,6 +508,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
 
       {cursor ? (
         <button
+          ref={more}
           type="button"
           className="more"
           disabled={loadingMore}

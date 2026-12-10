@@ -296,6 +296,111 @@ describe("filters", () => {
   });
 });
 
+describe("page size", () => {
+  async function requestedLimits(width: number, height: number) {
+    const requested: string[] = [];
+    stubFetch((path) => {
+      if (path.startsWith("/api/artifacts")) requested.push(path);
+      return {
+        body: path.includes("cursor=")
+          ? { items: [], nextCursor: null }
+          : { items: [artifact()], nextCursor: "next" },
+      };
+    });
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const innerHeight = window.innerHeight;
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => width,
+    });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    try {
+      renderGallery();
+      await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+      await waitFor(() => expect(requested).toHaveLength(2));
+    } finally {
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: innerHeight });
+    }
+    return requested.map((path) =>
+      Number(new URL(path, "http://app.test").searchParams.get("limit")),
+    );
+  }
+
+  test("asks for enough whole rows to fill the screen and the area below it that loads the next page", async () => {
+    // 4 columns of 17rem cards, 12 rows of 6.75rem for 900px plus 300px.
+    expect(await requestedLimits(1400, 900)).toEqual([48, 48]);
+  });
+
+  test("stays within the server's 100 per page, still in whole rows", async () => {
+    // 14 columns: 7 full rows.
+    expect(await requestedLimits(4000, 3000)).toEqual([98, 98]);
+  });
+
+  test("asks for fewer on a phone", async () => {
+    expect(await requestedLimits(375, 700)).toEqual([12, 12]);
+  });
+});
+
+describe("scrolling", () => {
+  /** Reports the watched button as in view on every observe call. */
+  class InViewObserver {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      setTimeout(() =>
+        this.callback(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        ),
+      );
+    }
+    disconnect() {}
+  }
+
+  const original = globalThis.IntersectionObserver;
+  beforeEach(() => {
+    globalThis.IntersectionObserver = InViewObserver as unknown as typeof IntersectionObserver;
+  });
+  afterEach(() => {
+    globalThis.IntersectionObserver = original;
+  });
+
+  test("loads the next pages without a click while the end of the list is in view", async () => {
+    stubFetch((path) => {
+      const cursor = new URL(path, "http://app.test").searchParams.get("cursor");
+      if (cursor === null) return { body: { items: [artifact()], nextCursor: "2" } };
+      if (cursor === "2") {
+        return { body: { items: [artifact({ id: "a2", title: "Second" })], nextCursor: "3" } };
+      }
+      return { body: { items: [artifact({ id: "a3", title: "Third" })], nextCursor: null } };
+    });
+    renderGallery();
+
+    expect(await screen.findByText("Third")).toBeDefined();
+    expect(screen.getByText("Second")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  test("stops after a failed page and waits for a click, so a failing server is not asked again and again", async () => {
+    let later = 0;
+    stubFetch((path) => {
+      if (!path.includes("cursor=")) return { body: { items: [artifact()], nextCursor: "2" } };
+      later += 1;
+      return later === 1
+        ? { status: 500, body: { error: { code: "INTERNAL", message: "Something went wrong." } } }
+        : { body: { items: [artifact({ id: "a2", title: "Second" })], nextCursor: null } };
+    });
+    renderGallery();
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong.");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(later).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Second")).toBeDefined();
+  });
+});
+
 describe("listing", () => {
   test("shows a card with the title, creator, and size", async () => {
     stubFetch(() => ({ body: { items: [artifact()], nextCursor: null } }));
