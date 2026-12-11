@@ -864,6 +864,8 @@ label {
 }
 
 .comments li {
+  /* Lets a solved thread's one-line summary truncate instead of widening the list. */
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0.6rem 0.8rem;
