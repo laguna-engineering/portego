@@ -191,8 +191,27 @@ export async function fetchSession(): Promise<Session | null> {
   }
 }
 
-export function fetchProviders(): Promise<Provider[]> {
-  return request<{ providers: Provider[] }>("/api/auth-providers").then((body) => body.providers);
+export type SignInOptions = {
+  providers: Provider[];
+  /** Set when a sign-in proxy has to end its own session on sign-out. */
+  signOutUrl: string | null;
+};
+
+export function fetchSignInOptions(): Promise<SignInOptions> {
+  return request<{ providers: Provider[]; signOutUrl?: string | null }>("/api/auth-providers").then(
+    (body) => ({ providers: body.providers, signOutUrl: body.signOutUrl ?? null }),
+  );
+}
+
+/** The provider id of sign-in through the deployment's reverse proxy. */
+export const PROXY_PROVIDER_ID = "proxy";
+
+/**
+ * The proxy sign-in route. It has to be a top-level navigation: the proxy may
+ * send the browser to the identity provider first, which a fetch cannot follow.
+ */
+export function proxySignInURL(callbackURL = "/"): string {
+  return `/api/auth/proxy/sign-in?${new URLSearchParams({ callbackURL })}`;
 }
 
 export function fetchArtifacts(

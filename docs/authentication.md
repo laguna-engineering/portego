@@ -16,7 +16,7 @@ code.
 
 | Variable | Purpose |
 | --- | --- |
-| `AUTH_PROVIDERS` | Enabled provider ids, comma separated. Known ids: `google`, `oidc`. |
+| `AUTH_PROVIDERS` | Enabled provider ids, comma separated. Known ids: `google`, `oidc`, `proxy`. |
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | Admit verified addresses in these domains. |
 | `AUTH_ALLOW_ALL_AUTHENTICATED` | `true` admits every authenticated identity. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client credentials. |
@@ -235,6 +235,126 @@ identity provider, and this application does not call an end-session endpoint,
 so a fresh sign-in may complete without a password prompt. A deployment that
 needs single logout should configure it at the provider.
 
+## Sign-in through a reverse proxy
+
+A deployment that already runs a sign-in proxy for its other internal tools,
+such as oauth2-proxy, can let Portego use that proxy's sign-in. A person who is
+signed in to the proxy then opens Portego without a second sign-in.
+
+| Variable | Purpose |
+| --- | --- |
+| `AUTH_PROXY_SECRET` | Required. At least 32 characters. The proxy sends it in `X-Portego-Proxy-Secret` on the sign-in route. |
+| `AUTH_PROXY_SUBJECT_HEADER` | Header with the person's stable subject. Default `X-Auth-Request-User`. |
+| `AUTH_PROXY_EMAIL_HEADER` | Header with the verified address. Default `X-Auth-Request-Email`. |
+| `AUTH_PROXY_NAME_HEADER` | Optional header with the display name, for example `X-Auth-Request-Preferred-Username`. Without it, the name is the part of the address before `@`. |
+| `AUTH_PROXY_ACCOUNT_PROVIDER` | `proxy` (default), `google`, or `oidc`. The provider id the subject is stored under. See [Existing accounts](#existing-accounts). |
+| `AUTH_PROXY_SIGN_OUT_URL` | Optional https URL that ends the proxy's session, for example oauth2-proxy's `/oauth2/sign_out`. |
+| `AUTH_PROXY_LABEL` | Optional label for the sign-in page. Default "Company sign-in". |
+
+oauth2-proxy sends the identity provider's `sub` in `X-Auth-Request-User` and
+the address in `X-Auth-Request-Email`, so the defaults need no change for it.
+Another proxy needs the subject header pointed at a value that never changes
+for a person. An address is not one.
+
+### How it works
+
+The proxy covers one route: `GET /api/auth/proxy/sign-in`. The rest of
+Portego stays outside the proxy, so the MCP, OAuth, upload, and preview routes
+need no rules to skip it.
+
+1. A browser with no session loads Portego. When `proxy` is the only enabled
+   provider, the page goes to the sign-in route by itself. Next to other
+   providers it is one more button.
+2. The proxy signs the person in if it has to, then forwards the request with
+   the secret and the identity headers.
+3. Portego checks the secret, reads the subject and the address, and creates a
+   session. Admission applies as for any provider: the address must be in
+   `AUTH_ALLOWED_EMAIL_DOMAINS`, or the person must be invited.
+4. The browser goes back to the page it asked for, with an ordinary session
+   cookie. From then on, nothing reads the proxy's headers.
+
+Without the secret, the route ignores the headers and sends the browser back
+with an error. A subject or address that arrives twice is refused rather than
+guessed at.
+
+Signing out ends the Portego session and then sends the browser to
+`AUTH_PROXY_SIGN_OUT_URL`. Without that setting, the person stays signed out of
+Portego in that tab, but the next visit signs them in again through the proxy.
+
+### Existing accounts
+
+The identity is the provider id plus the subject, as for every provider. The
+address is never used to find a person. A proxy sign-in whose address belongs
+to an account with no identity for that subject is refused with
+`ACCOUNT_NOT_LINKED`, because a reassigned address would otherwise open the
+previous owner's account.
+
+When the proxy signs in through the same identity provider that Portego's own
+sign-in uses, set `AUTH_PROXY_ACCOUNT_PROVIDER` to that provider's id. The
+proxy's subject is then the same `sub` that Portego already stores, and people
+who signed in before keep their account. With oauth2-proxy and Google:
+
+```sh
+AUTH_PROVIDERS=proxy
+AUTH_PROXY_ACCOUNT_PROVIDER=google
+```
+
+Only set it when that is true: Portego then accepts the proxy's subject as a
+proof of that provider's identity.
+
+### Proxy rules
+
+The proxy must, on the sign-in route only:
+
+- remove every identity header and `X-Portego-Proxy-Secret` that the client
+  sent, before it adds its own;
+- answer a person with no proxy session by signing them in, and forward only
+  requests it signed in;
+- add `X-Portego-Proxy-Secret` with the value of `AUTH_PROXY_SECRET`.
+
+Add the secret inside the block that matches the sign-in route, never for the
+whole site. A request that reaches Portego without passing the proxy then
+carries no secret, whatever path it uses.
+
+A Caddy example with oauth2-proxy at `oauth2-proxy:4180`, whose cookie covers
+the app host. oauth2-proxy sends the identity headers only with
+`--set-xauthrequest`.
+
+```caddy
+share.acme.example {
+	# oauth2-proxy's own sign-in and callback pages.
+	handle /oauth2/* {
+		reverse_proxy oauth2-proxy:4180
+	}
+
+	@proxySignIn path /api/auth/proxy/sign-in
+	handle @proxySignIn {
+		request_header -X-Portego-Proxy-Secret
+		request_header -X-Auth-Request-User
+		request_header -X-Auth-Request-Email
+		request_header -X-Auth-Request-Preferred-Username
+		forward_auth oauth2-proxy:4180 {
+			uri /oauth2/auth
+			copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Preferred-Username
+			@signedOut status 401
+			handle_response @signedOut {
+				redir * /oauth2/sign_in?rd={scheme}://{host}{uri}
+			}
+		}
+		reverse_proxy app:3000 {
+			header_up X-Portego-Proxy-Secret {$PORTEGO_PROXY_SECRET}
+		}
+	}
+
+	handle {
+		reverse_proxy app:3000
+	}
+}
+```
+
+The content host keeps its own site block with no proxy rules. The sign-in
+route does not answer there.
+
 ## Adding a provider
 
 A provider is one module under `src/server/auth/providers/` that satisfies
@@ -243,7 +363,8 @@ A provider is one module under `src/server/auth/providers/` that satisfies
 ```ts
 export type ProviderWiring =
   | { kind: "social"; options: object }
-  | { kind: "oidc"; config: object };
+  | { kind: "oidc"; config: object }
+  | { kind: "proxy"; options: object };
 
 export type ProviderDefinition = {
   id: string;
@@ -266,7 +387,8 @@ export type ProviderDefinition = {
 
 A `social` provider is a built-in Better Auth provider; an `oidc` provider is
 one entry in the generic OAuth plugin. Both are signed in through the same
-endpoint, so nothing outside these modules has to tell them apart.
+endpoint, so nothing outside these modules has to tell them apart. The `proxy`
+provider has its own endpoint, because its identity arrives in request headers.
 
 Register the definition in `providerRegistry` in
 `src/server/auth/providers/index.ts`. Nothing else changes: the admission
@@ -306,7 +428,10 @@ lists what else a guest cannot do.
 ## Known limitations
 
 - Signing out ends the session here. It does not sign the user out of the
-  identity provider.
+  identity provider. With the `proxy` provider it can end the proxy's session
+  too, through `AUTH_PROXY_SIGN_OUT_URL`.
+- A session made through the proxy lasts as long as any other session. Ending
+  the proxy's session does not end it.
 - Session revocation is not immediate for the cookie's lifetime unless the
   session row is deleted; there is no separate revocation list.
 - Admins are the only role: they approve and disable service accounts, and

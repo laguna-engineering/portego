@@ -89,7 +89,11 @@ describe("GET /api/auth-providers", () => {
     const app = await createTestApp();
     const res = await app.request("/api/auth-providers");
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ providers: [{ id: "google", label: "Google" }] });
+    await expect(res.json()).resolves.toEqual({
+      providers: [{ id: "google", label: "Google" }],
+      // Only a sign-in proxy has a session of its own to end.
+      signOutUrl: null,
+    });
   });
 
   test("stays readable without a session, since it is the sign-in page's first call", async () => {

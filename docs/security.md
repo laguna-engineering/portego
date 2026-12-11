@@ -340,8 +340,40 @@ guests from any domain ([organization.md](organization.md#teams)).
   change, and checks each stream when the event is sent, so the old readers
   and the new both hear of it.
 
+## Sign-in through a reverse proxy
+
+With the `proxy` provider, one route, `GET /api/auth/proxy/sign-in`, turns an
+identity that the operator's sign-in proxy sends in request headers into a
+session. [authentication.md](authentication.md#sign-in-through-a-reverse-proxy)
+describes the setup. These rules make the headers safe to read:
+
+- **The secret decides whether the headers count.** The route reads no identity
+  header until the request carries `AUTH_PROXY_SECRET` in
+  `X-Portego-Proxy-Secret`. The comparison hashes both values first and takes
+  the same time whatever they hold. The secret never reaches the browser.
+- **The proxy strips what the client sent.** A client can send any header. The
+  proxy removes the identity headers and the secret header from the request
+  before it adds its own, and adds the secret only on the sign-in route.
+- **One value per header.** A header that arrives twice is joined with a comma,
+  and a value with a comma or whitespace is refused.
+- **The subject is the identity.** An address never finds an account. A proxy
+  sign-in with an address that already belongs to an account without that
+  subject is refused, so a reassigned address cannot open someone else's
+  account.
+- **Admission still applies.** The proxy says who the person is; the admission
+  policy still decides whether they may use Portego. A service account's
+  address is refused.
+- **Only the sign-in route reads the headers.** Every other route uses the
+  session cookie, and the content host does not serve the route.
+- **The return path stays on the app.** The route sends the browser back only
+  to a path on the app's own origin.
+
 ## Known limitations
 
+- With the `proxy` provider, anyone who can reach the application directly and
+  knows `AUTH_PROXY_SECRET` can sign in as any admitted identity. Keep the
+  application reachable only through the proxy, and keep the secret where the
+  proxy's configuration is.
 - With `TEAMS=true`, folder names are unique among siblings the account
   cannot read too, so naming a folder can reveal that a hidden sibling has
   that name.

@@ -1,12 +1,17 @@
 import type { EnvSource } from "../../env.ts";
 import { googleProvider } from "./google.ts";
 import { oidcProvider } from "./oidc.ts";
+import { proxyProvider } from "./proxy.ts";
 import type { ProviderDefinition, ProviderWiring } from "./types.ts";
 
 export type { ProviderDefinition, ProviderWiring } from "./types.ts";
 
 /** Every provider this build can enable. A deployment picks from these ids. */
-export const providerRegistry: readonly ProviderDefinition[] = [googleProvider, oidcProvider];
+export const providerRegistry: readonly ProviderDefinition[] = [
+  googleProvider,
+  oidcProvider,
+  proxyProvider,
+];
 
 export const providerIds: readonly string[] = providerRegistry.map((provider) => provider.id);
 
