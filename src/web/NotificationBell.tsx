@@ -30,7 +30,7 @@ function describe(item: ActivityItem, count = 1): string {
         ? `marked ${artifact.title} solved`
         : `${item.change} ${artifact.title}`;
     case "entry.changed":
-      return `wrote ${item.key} on ${artifact.title}`;
+      return `responded to ${artifact.title}`;
     case "link.changed":
       return item.change === "created"
         ? `shared ${artifact.title} with anyone who has the link`

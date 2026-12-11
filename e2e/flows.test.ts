@@ -1019,7 +1019,7 @@ describe("the whole flow in a browser", () => {
     const frame = page.frameLocator('iframe[title="Preview of Poll"]');
     await frame.getByRole("button", { name: "Vote" }).click();
     await frame.getByText("1 votes").waitFor();
-    await page.getByRole("status").getByText("Saved vote:P-01").waitFor();
+    await page.getByRole("status").getByText("Saved", { exact: true }).waitFor();
     // Messages from the frame are handled in order, so an accepted unprompted
     // vote would have been sent before the click's.
     expect(writes).toHaveLength(1);

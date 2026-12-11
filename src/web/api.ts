@@ -141,6 +141,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The banner text for an entry write the server refused. A validation message is about the
+ * page, which the reader did not write, so it goes to the console for the page's author.
+ */
+export function entryWriteProblem(error: unknown): string {
+  if (!(error instanceof ApiError)) return "This page could not save your change.";
+  if (error.code !== "INVALID_INPUT") return error.message;
+  console.warn(`The server refused the page's entry write: ${error.message}`);
+  return "This page could not save your change.";
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {

@@ -1260,7 +1260,7 @@ describe("entries", () => {
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
     const sent = stubPostMessage(frame);
-    await screen.findByText("1 data entry");
+    await screen.findByText("1 response");
 
     await sendFromFrame(frame, { type: "ready" });
 
@@ -1297,7 +1297,7 @@ describe("entries", () => {
 
     await sendFromFrame(frame, { type: "set", key: "vote:P-01", value: true });
 
-    expect(await screen.findByText("Saved vote:P-01")).toBeDefined();
+    expect(await screen.findByText("Saved")).toBeDefined();
     expect(writes).toEqual([
       {
         path: "/api/artifacts/artifact-1/entries",
@@ -1305,6 +1305,54 @@ describe("entries", () => {
         body: JSON.stringify({ key: "vote:P-01", value: true }),
       },
     ]);
+  });
+
+  test("keeps the server's check of a refused write out of the reader's way, who did not write the page", async () => {
+    stubFetch((path, init) =>
+      path.includes("/entries") && init?.method === "PUT"
+        ? {
+            status: 400,
+            body: { error: { code: "INVALID_INPUT", message: "vote: value must be true." } },
+          }
+        : answer(path),
+    );
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    renderFull();
+    const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
+    withActivation(true);
+
+    await sendFromFrame(frame, { type: "set", key: "vote:P-01", value: false });
+
+    expect(await screen.findByText("This page could not save your change.")).toBeDefined();
+    expect(screen.queryByText(/must be true/)).toBeNull();
+    // The page's author still finds the reason in the console.
+    expect(String(warn.mock.calls[0]?.[0])).toContain("vote: value must be true.");
+    warn.mockRestore();
+  });
+
+  test("shows a refusal the reader can act on, such as a rate limit, as the server words it", async () => {
+    stubFetch((path, init) =>
+      path.includes("/entries") && init?.method === "PUT"
+        ? {
+            status: 429,
+            body: {
+              error: {
+                code: "RATE_LIMITED",
+                message: "At most 60 entry changes a minute. Try again shortly.",
+              },
+            },
+          }
+        : answer(path),
+    );
+    renderFull();
+    const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
+    withActivation(true);
+
+    await sendFromFrame(frame, { type: "set", key: "vote:P-01", value: true });
+
+    expect(
+      await screen.findByText("At most 60 entry changes a minute. Try again shortly."),
+    ).toBeDefined();
   });
 
   test("ignores a write the artifact asks for without a click, so a page cannot act as its reader", async () => {
@@ -1321,7 +1369,7 @@ describe("entries", () => {
     await sendFromFrame(frame, { type: "clear", key: "vote:P-01" });
 
     expect(writes).toEqual([]);
-    expect(screen.queryByText("Saved vote:P-01")).toBeNull();
+    expect(screen.queryByText("Saved")).toBeNull();
   });
 });
 
@@ -1494,7 +1542,7 @@ describe("change notices", () => {
     await screen.findByRole("button", { name: "Version 1, current" });
   }
 
-  const newVersionPill = "New version available!";
+  const newVersionPill = "A new version is available.";
 
   test("offers a refresh for a new version, but not for the versions already there", async () => {
     const lists = { versions: [version({ creator: someoneElse })], comments: [] };

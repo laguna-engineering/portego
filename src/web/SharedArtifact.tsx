@@ -3,6 +3,7 @@ import {
   ApiError,
   clearSharedEntry,
   type Entry,
+  entryWriteProblem,
   fetchSharedArtifact,
   fetchSharedEntries,
   type Guest,
@@ -131,7 +132,7 @@ export function SharedArtifact({ token }: { token: string }) {
       try {
         if ("clear" in change) await clearSharedEntry(token, as, change.key);
         else await setSharedEntry(token, as, change.key, change.value);
-        setRecorded("clear" in change ? `Removed ${change.key}` : `Saved ${change.key}`);
+        setRecorded("clear" in change ? "Removed" : "Saved");
         await loadEntries();
       } catch (cause) {
         // A token the server no longer accepts asks for the name again next time.
@@ -139,7 +140,7 @@ export function SharedArtifact({ token }: { token: string }) {
           storeGuest(token, null);
           setGuest(null);
         }
-        setProblem(cause instanceof ApiError ? cause.message : "Could not save that entry.");
+        setProblem(entryWriteProblem(cause));
       }
     },
     [token, loadEntries],

@@ -190,7 +190,7 @@ describe("list", () => {
       "B Person replied on Plan",
       "B Person commented on Plan",
       "B Person uploaded version 3 of Plan",
-      "B Person wrote note:P-01 on Plan",
+      "B Person responded to Plan",
       "B Person shared Plan with anyone who has the link",
       "B Person revoked the public link to Plan",
       "B Person uploaded Plan",

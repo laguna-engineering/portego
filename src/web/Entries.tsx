@@ -36,7 +36,7 @@ export function Entries({ artifactId, currentUserId, onEntries }: EntriesProps) 
       setEntries(loaded.entries);
       setVarda(loaded.varda);
     } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Could not read the data entries.");
+      setProblem(error instanceof ApiError ? error.message : "Could not read the responses.");
     }
   }, [artifactId]);
 
@@ -65,7 +65,7 @@ export function Entries({ artifactId, currentUserId, onEntries }: EntriesProps) 
         current.filter((entry) => !(entry.key === key && entry.author.id === currentUserId)),
       );
     } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Could not remove that entry.");
+      setProblem(error instanceof ApiError ? error.message : "Could not remove that response.");
     }
   }
 
@@ -73,7 +73,7 @@ export function Entries({ artifactId, currentUserId, onEntries }: EntriesProps) 
 
   return (
     <details className="entries">
-      <summary>{entries.length === 1 ? "1 data entry" : `${entries.length} data entries`}</summary>
+      <summary>{entries.length === 1 ? "1 response" : `${entries.length} responses`}</summary>
       {problem ? (
         <p className="error" role="alert">
           {problem}

@@ -18,7 +18,7 @@ function entry(overrides: Partial<Entry> = {}): Entry {
   };
 }
 
-describe("data entries", () => {
+describe("responses", () => {
   test("show nothing until there is an entry, so the panel stays about discussion", async () => {
     const requested: string[] = [];
     stubFetch((path) => {
@@ -46,21 +46,21 @@ describe("data entries", () => {
     });
     render(<Entries artifactId="artifact-1" currentUserId="user-1" />);
 
-    await userEvent.click(await screen.findByText("2 data entries"));
+    await userEvent.click(await screen.findByText("2 responses"));
     const remove = screen.getAllByRole("button", { name: "Remove" });
     // Only the reader's own row offers removal.
     expect(remove).toHaveLength(1);
     await userEvent.click(remove[0] as HTMLElement);
 
     expect(deleted).toEqual(["/api/artifacts/artifact-1/entries?key=vote%3AP-01"]);
-    await screen.findByText("1 data entry");
+    await screen.findByText("1 response");
   });
 
   test("link each author to their profile", async () => {
     stubFetch(() => ({ body: { entries: [entry()], schema: null } }));
     render(<Entries artifactId="artifact-1" currentUserId="user-2" />);
 
-    await userEvent.click(await screen.findByText("1 data entry"));
+    await userEvent.click(await screen.findByText("1 response"));
     expect(screen.getByRole("link", { name: "A Person" }).getAttribute("href")).toBe("/u/user-1");
   });
 
@@ -76,7 +76,7 @@ describe("data entries", () => {
     }));
     render(<Entries artifactId="artifact-1" currentUserId="user-1" />);
 
-    await userEvent.click(await screen.findByText("2 data entries"));
+    await userEvent.click(await screen.findByText("2 responses"));
     expect(screen.getByRole("link", { name: "https://acme.example" })).toBeDefined();
     expect(screen.getByText("now").tagName).toBe("STRONG");
     expect(screen.getByText(/\*literal\*/)).toBeDefined();
@@ -93,6 +93,6 @@ describe("data entries", () => {
       StubEventSource.last?.send({ type: "entry.changed", artifactId: "artifact-1" });
     });
 
-    expect(await screen.findByText("1 data entry")).toBeDefined();
+    expect(await screen.findByText("1 response")).toBeDefined();
   });
 });
