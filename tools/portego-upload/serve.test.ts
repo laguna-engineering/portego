@@ -393,6 +393,30 @@ describe("refreshing an expired token", () => {
     expect(authorizations).toEqual(["Bearer stored late"]);
   });
 
+  // A process that saved between this one's read and write would lose the
+  // token this one saves, or this one would put back a rotated token.
+  test("saves the refreshed token only while it holds the credentials lock", async () => {
+    const reader = await start("r7");
+    const lock = `${credentials}.lock`;
+    await writeFile(lock, "");
+
+    const pending = read(reader);
+    while (sent.length === 0) await Bun.sleep(20);
+    await Bun.sleep(600);
+    expect(await storedToken()).toMatchObject({ refreshToken: "r7" });
+
+    const other = { accessToken: "other", refreshToken: "o1", expiresAt: LATER };
+    const store = JSON.parse(await readFile(credentials, "utf8"));
+    store.tokens["https://other.example"] = other;
+    await writeFile(credentials, JSON.stringify(store));
+    await rm(lock);
+
+    expect((await pending).isError ?? false).toBe(false);
+    const saved = JSON.parse(await readFile(credentials, "utf8")).tokens;
+    expect(saved[origin]).toMatchObject({ refreshToken: "r7+" });
+    expect(saved["https://other.example"]).toEqual(other);
+  });
+
   test("an error page from the token endpoint gives the refresh error", async () => {
     const reader = await start("r6");
     unavailable = true;

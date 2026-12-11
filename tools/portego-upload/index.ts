@@ -49,6 +49,7 @@ import {
   ServiceKeyRevokedError,
   serviceToken,
   storedTokenUsable,
+  withLock,
 } from "./service-key.ts";
 import {
   normalizeOrigin,
@@ -190,15 +191,19 @@ function loadToken(): Token | null {
 }
 
 async function saveToken(token: Token, options: { makeDefault: boolean }): Promise<void> {
-  // Read again: another project's process can have refreshed its own token
-  // since this one started.
-  const store = withToken(readStore(), deployment().origin, token, { ...options, brand });
-  await mkdir(dirname(CREDENTIALS_PATH), { recursive: true, mode: 0o700 });
-  // Rename, so that a concurrent reader never sees half a file.
-  const temporary = `${CREDENTIALS_PATH}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
-  await chmod(temporary, 0o600);
-  await rename(temporary, CREDENTIALS_PATH);
+  // Locked from the read to the rename: a process that wrote between them
+  // would put back a refresh token that the server has rotated.
+  await withLock(CREDENTIALS_PATH, async () => {
+    // Read again: another project's process can have refreshed its own token
+    // since this one started.
+    const store = withToken(readStore(), deployment().origin, token, { ...options, brand });
+    await mkdir(dirname(CREDENTIALS_PATH), { recursive: true, mode: 0o700 });
+    // Rename, so that a concurrent reader never sees half a file.
+    const temporary = `${CREDENTIALS_PATH}.${process.pid}.tmp`;
+    await writeFile(temporary, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
+    await chmod(temporary, 0o600);
+    await rename(temporary, CREDENTIALS_PATH);
+  });
 }
 
 // --------------------------------------------------------------------------
