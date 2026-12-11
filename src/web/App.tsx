@@ -72,6 +72,27 @@ function recordProxyAttempt(at: number | null): void {
   }
 }
 
+// In localStorage so the sign-out also holds after the proxy's sign-out URL
+// reloads the page, in other tabs, and after a browser restart.
+const SIGNED_OUT_KEY = "portego.signed-out";
+
+function signedOutEarlier(): boolean {
+  try {
+    return window.localStorage.getItem(SIGNED_OUT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function recordSignOut(signedOut: boolean): void {
+  try {
+    if (signedOut) window.localStorage.setItem(SIGNED_OUT_KEY, "1");
+    else window.localStorage.removeItem(SIGNED_OUT_KEY);
+  } catch {
+    // Without storage, recentProxyAttempt already holds the automatic sign-in back.
+  }
+}
+
 export function App() {
   const { route, navigate } = useRoute();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -81,7 +102,7 @@ export function App() {
   const [arrivedWithError] = useState(() =>
     new URLSearchParams(window.location.search).has("error"),
   );
-  const [signedOutHere, setSignedOutHere] = useState(false);
+  const [signedOut, setSignedOut] = useState(signedOutEarlier);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -101,6 +122,7 @@ export function App() {
       const session = await fetchSession();
       if (session) {
         recordProxyAttempt(null);
+        recordSignOut(false);
         setState({ status: "signed-in", session });
         return;
       }
@@ -132,13 +154,13 @@ export function App() {
 
   // When the proxy is the only way in, the person already signed in to it, so
   // the sign-in page would be one click with no choice. With other providers
-  // beside it, after a refusal, or after signing out here, the page stays.
+  // beside it, after a refusal, or after signing out, the page stays.
   const proxyOnly =
     state.status === "signed-out" &&
     state.providers.length === 1 &&
     state.providers[0]?.id === PROXY_PROVIDER_ID;
   const signInAutomatically =
-    proxyOnly && route.name !== "shared" && !arrivedWithError && !signedOutHere;
+    proxyOnly && route.name !== "shared" && !arrivedWithError && !signedOut;
   useEffect(() => {
     if (!signInAutomatically || recentProxyAttempt()) return;
     recordProxyAttempt(Date.now());
@@ -189,14 +211,18 @@ export function App() {
 
   const handleSignOut = async () => {
     await signOut();
+    recordSignOut(true);
+    setSignedOut(true);
     // A sign-in proxy would sign the person straight back in, so its own
     // session has to end as well, where the deployment says how.
-    const { signOutUrl } = await fetchSignInOptions();
+    const signOutUrl = await fetchSignInOptions().then(
+      (options) => options.signOutUrl,
+      () => null,
+    );
     if (signOutUrl) {
       window.location.assign(signOutUrl);
       return;
     }
-    setSignedOutHere(true);
     await load();
     navigate("/");
   };

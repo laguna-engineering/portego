@@ -9,6 +9,8 @@ afterEach(() => {
   restoreFetch();
   window.location.assign = assign;
   window.history.replaceState(null, "", "/");
+  window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 /** Holds the browser still, so a test that starts sign-in stays on the page. */
@@ -128,10 +130,6 @@ describe("signed out", () => {
 });
 
 describe("signed out, with a sign-in proxy", () => {
-  afterEach(() => {
-    window.sessionStorage.clear();
-  });
-
   function proxySignedOut(providers = [{ id: "proxy", label: "Company sign-in" }]) {
     return (path: string) =>
       path === "/api/auth-providers" ? { body: { providers, signOutUrl: null } } : signedOut(path);
@@ -207,6 +205,79 @@ describe("signed out, with a sign-in proxy", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Profile" }));
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(visited).toEqual(["https://sso.acme.example/oauth2/sign_out"]));
+  });
+
+  test("does not sign the person back in when the proxy's sign-out returns to the app", async () => {
+    const visited = captureNavigation();
+    let signedOutYet = false;
+    stubFetch((path) => {
+      if (path === "/api/auth/sign-out") signedOutYet = true;
+      if (path === "/api/auth-providers") {
+        return {
+          body: {
+            providers: [{ id: "proxy", label: "Company sign-in" }],
+            signOutUrl: "https://sso.acme.example/oauth2/sign_out",
+          },
+        };
+      }
+      return signedOutYet ? signedOut(path) : signedIn(path);
+    });
+    const first = render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Profile" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(visited).toEqual(["https://sso.acme.example/oauth2/sign_out"]));
+
+    // The proxy sends the browser back to the app. A new tab has empty session storage.
+    first.unmount();
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+
+    expect(
+      await screen.findByRole("button", { name: "Continue with Company sign-in" }),
+    ).toBeDefined();
+    expect(visited).toEqual(["https://sso.acme.example/oauth2/sign_out"]);
+  });
+
+  test("signs in automatically again once the person has signed in after a sign-out", async () => {
+    window.localStorage.setItem("portego.signed-out", "1");
+    stubFetch(signedIn);
+    const first = render(<App />);
+    await screen.findByText("Sales chart");
+    first.unmount();
+
+    const visited = captureNavigation();
+    stubFetch(proxySignedOut());
+    render(<App />);
+
+    await screen.findByRole("button", { name: "Continue with Company sign-in" });
+    expect(visited).toEqual([`${PROXY_ROUTE}%2F`]);
+  });
+
+  test("shows the signed-out page when the sign-out URL cannot be read", async () => {
+    const visited = captureNavigation();
+    let signedOutYet = false;
+    let failed = false;
+    stubFetch((path) => {
+      if (path === "/api/auth/sign-out") signedOutYet = true;
+      if (signedOutYet && path === "/api/auth-providers" && !failed) {
+        failed = true;
+        return {
+          status: 503,
+          body: { error: { code: "UNAVAILABLE", message: "Try again later." } },
+        };
+      }
+      if (signedOutYet) return proxySignedOut()(path);
+      return signedIn(path);
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Profile" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(
+      await screen.findByRole("button", { name: "Continue with Company sign-in" }),
+    ).toBeDefined();
+    expect(visited).toEqual([]);
   });
 
   test("without a proxy sign-out URL, stays signed out until the person signs in again", async () => {
