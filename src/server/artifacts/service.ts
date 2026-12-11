@@ -1213,9 +1213,7 @@ export function createArtifactService(options: {
     comments(id, viewer) {
       const { reader } = open(id, viewer);
       const comments = commentStore.list(id);
-      return reader.guest
-        ? comments.map((comment) => ({ ...comment, author: { ...comment.author, email: null } }))
-        : comments;
+      return reader.guest ? comments.map(withoutEmail) : comments;
     },
 
     addComment(id, input) {
@@ -1281,7 +1279,7 @@ export function createArtifactService(options: {
 
     // Like an artifact's status, anyone who can comment can solve or reopen a thread.
     setCommentSolved(id, commentId, solved, actorId, options) {
-      visible(id, { userId: actorId });
+      const { reader } = open(id, { userId: actorId });
       const comment = commentStore.get(commentId);
       if (!comment || comment.artifactId !== id) {
         throw new ServiceError("NOT_FOUND", "No such comment.");
@@ -1292,7 +1290,7 @@ export function createArtifactService(options: {
       const updated = commentStore.setSolved(commentId, solved, actorId, options);
       if (!updated) throw new ServiceError("NOT_FOUND", "No such comment.");
       publish({ type: "comment.changed", artifactId: id });
-      return updated;
+      return reader.guest ? withoutEmail(updated) : updated;
     },
 
     entries(id, viewer) {
@@ -1371,6 +1369,11 @@ function requireCreator(artifact: Artifact, actorId: string) {
   if (artifact.createdBy !== actorId) {
     throw new ServiceError("FORBIDDEN", "Only the artifact's creator can change its visibility.");
   }
+}
+
+/** A comment as a guest reads it: a guest sees nobody's email address. */
+function withoutEmail(comment: Comment): Comment {
+  return { ...comment, author: { ...comment.author, email: null } };
 }
 
 /** The version, which has to belong to the artifact it was asked for under. */

@@ -305,6 +305,26 @@ describe("with teams on", () => {
     expect(filtered.status).toBe(404);
   });
 
+  test("a guest who solves or reopens a thread gets no email address back", async () => {
+    const { comment } = await json<{ comment: { id: string } }>(
+      cookies.member,
+      `/api/artifacts/${contract}/comments`,
+      { method: "POST", body: { body: "Please sign" } },
+      201,
+    );
+    const solve = async (cookie: string, solved: boolean) =>
+      (
+        await json<{ comment: { author: { email: string | null } } }>(
+          cookie,
+          `/api/artifacts/${contract}/comments/${comment.id}`,
+          { method: "PATCH", body: { solved } },
+        )
+      ).comment.author.email;
+    expect(await solve(cookies.guest, true)).toBeNull();
+    expect(await solve(cookies.guest, false)).toBeNull();
+    expect(await solve(cookies.member, true)).toBe(MEMBER.email);
+  });
+
   test("a guest gets no one's email address, and a member does", async () => {
     await json(
       cookies.member,
