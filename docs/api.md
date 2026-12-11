@@ -66,6 +66,7 @@ A guest gets `null` for every `email` field. The rules are in
 | `POST` | `/api/artifacts/:id/comments/read` | Mark comments read, by id |
 | `PATCH` | `/api/artifacts/:id/comments/:commentId` | Mark a thread solved or reopen it, by its root comment |
 | `DELETE` | `/api/artifacts/:id/comments/:commentId` | Remove your own comment |
+| `PUT` | `/api/artifacts/:id/comments/:commentId/reactions` | Add or remove your emoji reaction on a comment or a reply |
 | `GET` | `/api/artifacts/:id/entries` | Every entry on the artifact, and the current version's entry schema |
 | `PUT` | `/api/artifacts/:id/entries` | Set your value for one key |
 | `DELETE` | `/api/artifacts/:id/entries?key=…` | Remove your value for one key |
@@ -418,6 +419,21 @@ always read and are not listed.
 comment ids, and marks them read for the caller. Ids of comments on another
 artifact are ignored.
 
+Each comment carries `reactions`: one entry per emoji, in the order each was
+first used, with the people who reacted, oldest first:
+
+```json
+"reactions": [{ "emoji": "👍", "authors": [{ "id": "…", "name": "A Person" }] }]
+```
+
+`PUT /api/artifacts/:id/comments/:commentId/reactions` with
+`{ "emoji": "👍", "reacted": true }` adds the caller's reaction, and
+`"reacted": false` removes it. It returns `{ "comment": … }`. Each person can
+react to a comment with several emoji, each once. The emoji must be one
+emoji from Unicode's list, without a skin tone; anything else is
+`INVALID_INPUT`. A reaction does not reopen a solved thread, and it does not
+make the person watch the artifact.
+
 Comments and versions carry `inApp`: true when they were made in the web app,
 false when they came through MCP or an upload ticket. An agent works under its
 person's account, so this is what tells the two apart.
@@ -459,9 +475,15 @@ removed comment or cleared entry is no longer listed.
 `kind` is `artifact.created`, `version.created` (with `versionNumber`),
 `comment.created` (with `reply`), `status.changed` (with `change`),
 `entry.changed` (with `key`), `link.changed` (with `change`: `created` or
-`revoked`), or `thread.changed` (with `change`: `solved` or `reopened`, and
-`commentId`, the thread's root comment). `id` is the id of the version, comment,
-status, link, or thread change, or entry write. An entry gets a new `id` each time its value changes. `readAt` is when the caller
+`revoked`), `thread.changed` (with `change`: `solved` or `reopened`, and
+`commentId`, the thread's root comment), or `comment.reacted` (with
+`commentId`, `commentBody`, `emoji`, the distinct emoji newest first, and
+`reactors`, how many people reacted). `id` is the id of the version, comment,
+status, link, or thread change, or entry write. Reactions by others to one of
+the caller's comments make one `comment.reacted` item with the id
+`reaction:<commentId>`, dated by the newest reaction, with the person who
+reacted last as `actor`. Reactions reach only the comment's author, under
+either scope, and a removed reaction is no longer counted. An entry gets a new `id` each time its value changes. `readAt` is when the caller
 last called `POST /api/activity/read`, or null if never; items after it are
 unread, except those with `seen`. The read marker is per user and only moves forward.
 
@@ -482,7 +504,8 @@ but they are not a visit.
 `reason` says why an item reaches the caller: `uploaded`, `commented`, or
 `chosen` for a level set on the artifact, `folder` (with `folder`, the watched
 folder) for a level set on a folder above it, `reply` for a reply to the
-caller's comment, or `thread` for a solve or reopen of the caller's thread. It is null on an item that does not reach them, which only
+caller's comment, `thread` for a solve or reopen of the caller's thread, or
+`reaction` for reactions to the caller's comment. It is null on an item that does not reach them, which only
 `scope=everyone` lists.
 
 #### Watching
@@ -491,8 +514,9 @@ Each person watches an artifact or a folder at one of three levels:
 
 - `all`: every kind of item above.
 - `versions`: new artifacts and new versions only.
-- `none`: nothing, except replies to the person's own comments, and changes
-  to the public link of an artifact they created, which always reach them.
+- `none`: nothing, except replies and reactions to the person's own comments,
+  and changes to the public link of an artifact they created, which always
+  reach them.
 
 Uploading an artifact or a version, or commenting, sets the person's level on
 that artifact to `all`. It does so through MCP and upload tickets too. When the

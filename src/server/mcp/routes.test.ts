@@ -426,6 +426,26 @@ describe("tools", () => {
     expect(comments.comments[0]?.anchor).toBeNull();
   });
 
+  test("lists the reactions on each comment, so an agent can see agreement it was not told", async () => {
+    const created = await upload("Reacted to");
+    const added = (
+      await callTool(client, "add_artifact_comment", { id: created.id, body: "Ship it?" })
+    ).result?.structuredContent as { id: string };
+    const session = await server.auth.api.getSession({ headers: new Headers({ cookie }) });
+    server.artifacts.reactToComment(created.id, added.id, {
+      emoji: "👍",
+      reacted: true,
+      actorId: session?.user.id ?? "",
+    });
+
+    const listed = (await callTool(client, "list_artifact_comments", { id: created.id })).result
+      ?.structuredContent as { comments: { reactions: unknown }[] };
+
+    expect(listed.comments[0]?.reactions).toEqual([
+      { emoji: "👍", authors: [{ id: session?.user.id, name: "A Person" }] },
+    ]);
+  });
+
   test("solves and reopens a thread, recording the caller, and lists the state", async () => {
     const created = await upload("Solved through MCP");
     const added = (

@@ -297,6 +297,22 @@ export function artifactRoutes(
     return c.json({ comment });
   });
 
+  routes.put("/:id/comments/:commentId/reactions", async (c) => {
+    const body = await readJson(c);
+    if (typeof body.emoji !== "string") {
+      throw new ServiceError("INVALID_INPUT", "Send the emoji as `emoji`.");
+    }
+    if (typeof body.reacted !== "boolean") {
+      throw new ServiceError("INVALID_INPUT", "reacted must be true or false.");
+    }
+    const comment = service.reactToComment(c.req.param("id"), c.req.param("commentId"), {
+      emoji: body.emoji,
+      reacted: body.reacted,
+      actorId: currentUser(c).id,
+    });
+    return c.json({ comment });
+  });
+
   routes.delete("/:id/comments/:commentId", (c) => {
     service.deleteComment(c.req.param("id"), c.req.param("commentId"), currentUser(c).id);
     return c.body(null, 204);

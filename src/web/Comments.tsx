@@ -8,12 +8,15 @@ import {
   fetchComments,
   markCommentsRead,
   setCommentSolved,
+  setReaction,
 } from "./api.ts";
 import { CommentText } from "./CommentText.tsx";
 import { CheckIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { MemberLink } from "./Member.tsx";
+import { Reactions } from "./Reactions.tsx";
 import { RelativeTime } from "./RelativeTime.tsx";
+import { rememberReaction } from "./reaction-emoji.ts";
 
 export type CommentsProps = {
   artifactId: string;
@@ -70,6 +73,28 @@ function submitOnModEnter(event: React.KeyboardEvent<HTMLTextAreaElement>) {
  */
 function revealForm(textarea: HTMLTextAreaElement) {
   textarea.form?.scrollIntoView({ block: "nearest" });
+}
+
+const SHORTCODES: Record<string, string> = { ":+1": "👍", ":-1": "👎" };
+
+/**
+ * Replaces a :+1 or :-1 the reader just typed with its emoji. Returns the
+ * textarea's value. The shortcode must start a word, so 3:+1 stays as typed.
+ */
+function expandShortcode(event: React.ChangeEvent<HTMLTextAreaElement>): string {
+  const textarea = event.target;
+  const { value, selectionStart: caret, selectionEnd } = textarea;
+  const typed = (event.nativeEvent as InputEvent).inputType === "insertText";
+  const emoji = SHORTCODES[value.slice(caret - 3, caret)];
+  if (!typed || !emoji || caret !== selectionEnd || /\S/.test(value[caret - 4] ?? " ")) {
+    return value;
+  }
+  const next = value.slice(0, caret - 3) + emoji + value.slice(caret);
+  // Writing the DOM first keeps the caret after the emoji; React then finds
+  // the value unchanged and leaves the caret where it is.
+  textarea.value = next;
+  textarea.setSelectionRange(caret - 3 + emoji.length, caret - 3 + emoji.length);
+  return next;
 }
 
 function SubmitHint({ id }: { id: string }) {
@@ -319,6 +344,25 @@ export function Comments({
     }
   }
 
+  async function react(commentId: string, emoji: string, reacted: boolean) {
+    try {
+      upsert(await setReaction(artifactId, commentId, emoji, reacted));
+      if (reacted) rememberReaction(emoji);
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : "Could not change that reaction.");
+    }
+  }
+
+  function reactions(comment: Comment) {
+    return (
+      <Reactions
+        reactions={comment.reactions}
+        currentUserId={currentUserId}
+        onReact={(emoji, reacted) => void react(comment.id, emoji, reacted)}
+      />
+    );
+  }
+
   function toggleExpanded(rootId: string) {
     setExpanded((current) => {
       const next = new Set(current);
@@ -414,7 +458,7 @@ export function Comments({
           disabled={replySending}
           aria-describedby={`reply-hint-${root.id}`}
           onChange={(event) => {
-            setReplyDraft(event.target.value);
+            setReplyDraft(expandShortcode(event));
             revealForm(event.target);
           }}
           onKeyDown={submitOnModEnter}
@@ -448,6 +492,7 @@ export function Comments({
             <p className="comment-body">
               <CommentText text={reply.body} />
             </p>
+            {reactions(reply)}
             {reply.author.id === currentUserId ? (
               confirmingDelete === reply.id ? (
                 deleteConfirmation(reply, [])
@@ -492,6 +537,7 @@ export function Comments({
         <p className="comment-body" {...unreadMark(root)}>
           <CommentText text={root.body} />
         </p>
+        {reactions(root)}
         {replyList(replies)}
         {replyingTo === root.id ? (
           replyForm(root)
@@ -533,12 +579,16 @@ export function Comments({
             <p className="comment-body">
               <CommentText text={root.body} />
             </p>
+            {reactions(root)}
             {replyList(replies)}
           </>
         ) : (
-          <p className="comment-body comment-summary">
-            {root.author.name}: {root.body}
-          </p>
+          <>
+            <p className="comment-body comment-summary">
+              {root.author.name}: {root.body}
+            </p>
+            {reactions(root)}
+          </>
         )}
         {replyingTo === root.id ? (
           replyForm(root)
@@ -654,7 +704,7 @@ export function Comments({
           disabled={sending}
           aria-describedby="comment-hint"
           onChange={(event) => {
-            setDraft(event.target.value);
+            setDraft(expandShortcode(event));
             revealForm(event.target);
           }}
           onKeyDown={submitOnModEnter}

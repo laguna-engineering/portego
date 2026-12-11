@@ -534,6 +534,172 @@ describe("solved threads", () => {
   });
 });
 
+describe("reactions", () => {
+  type Reacted = {
+    id: string;
+    solved: unknown;
+    reactions: { emoji: string; authors: { name: string }[] }[];
+  };
+
+  async function comment(id: string, body: string, parentId?: string) {
+    const res = await server.app.request(`/api/artifacts/${id}/comments`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify(parentId ? { body, parentId } : { body }),
+    });
+    return ((await res.json()) as { comment: { id: string } }).comment.id;
+  }
+
+  function react(id: string, commentId: string, body: unknown, sessionCookie = cookie) {
+    return server.app.request(`/api/artifacts/${id}/comments/${commentId}/reactions`, {
+      method: "PUT",
+      headers: headers(sessionCookie),
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function read(id: string): Promise<Reacted[]> {
+    const res = await server.app.request(`/api/artifacts/${id}/comments`, { headers: { cookie } });
+    return ((await res.json()) as { comments: Reacted[] }).comments;
+  }
+
+  /** Each emoji with the names of who used it, in the order the panel shows them. */
+  const shown = (comment: Reacted | undefined) =>
+    comment?.reactions.map(({ emoji, authors }) => [emoji, authors.map((a) => a.name)]);
+
+  async function signInOther() {
+    return server.signIn({
+      sub: "google-subject-2",
+      email: "other@acme.example",
+      email_verified: true,
+      name: "Another Person",
+    });
+  }
+
+  test("lists each emoji in the order it was first used, with who used it, oldest first", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    const other = await signInOther();
+
+    await react(id, root, { emoji: "👀", reacted: true }, other);
+    await react(id, root, { emoji: "👍", reacted: true });
+    const res = await react(id, root, { emoji: "👀", reacted: true });
+
+    expect(res.status).toBe(200);
+    expect(shown(((await res.json()) as { comment: Reacted }).comment)).toEqual([
+      ["👀", ["Another Person", "A Person"]],
+      ["👍", ["A Person"]],
+    ]);
+    expect(shown((await read(id))[0])).toEqual([
+      ["👀", ["Another Person", "A Person"]],
+      ["👍", ["A Person"]],
+    ]);
+  });
+
+  test("counts a person once per emoji, and removes only their own reaction", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    const other = await signInOther();
+    await react(id, root, { emoji: "👍", reacted: true }, other);
+    await react(id, root, { emoji: "👍", reacted: true });
+    await react(id, root, { emoji: "👍", reacted: true });
+
+    await react(id, root, { emoji: "👍", reacted: false });
+
+    expect(shown((await read(id))[0])).toEqual([["👍", ["Another Person"]]]);
+  });
+
+  test("works on replies, which have no thread state of their own", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    const reply = await comment(id, "Reply", root);
+
+    expect((await react(id, reply, { emoji: "🙏", reacted: true })).status).toBe(200);
+    expect(shown((await read(id))[1])).toEqual([["🙏", ["A Person"]]]);
+  });
+
+  test("leaves a solved thread solved, unlike a reply", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    await server.app.request(`/api/artifacts/${id}/comments/${root}`, {
+      method: "PATCH",
+      headers: headers(),
+      body: JSON.stringify({ solved: true }),
+    });
+
+    await react(id, root, { emoji: "🎉", reacted: true }, await signInOther());
+
+    expect((await read(id))[0]?.solved).not.toBeNull();
+  });
+
+  test("does not make the person who reacts watch the artifact", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    const subscriptions = () =>
+      server.database
+        .query("select count(*) as count from artifactSubscriptions where artifactId = ?")
+        .get(id);
+    const before = subscriptions();
+
+    await react(id, root, { emoji: "👍", reacted: true }, await signInOther());
+
+    expect(subscriptions()).toEqual(before);
+  });
+
+  test("goes with the comment when its author deletes it", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    await react(id, root, { emoji: "👍", reacted: true }, await signInOther());
+
+    await server.app.request(`/api/artifacts/${id}/comments/${root}`, {
+      method: "DELETE",
+      headers: headers(),
+    });
+
+    expect(server.database.query("select count(*) as count from commentReactions").get()).toEqual({
+      count: 0,
+    });
+  });
+
+  test("tells open pages that the comments changed, and nothing when the reaction was already there", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+    const seen: unknown[] = [];
+    server.events.subscribe((event) => seen.push(event));
+
+    await react(id, root, { emoji: "👍", reacted: true });
+    await react(id, root, { emoji: "👍", reacted: true });
+
+    expect(seen).toEqual([{ type: "comment.changed", artifactId: id }]);
+  });
+
+  test("accepts check marks from the full picker", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+
+    expect((await react(id, root, { emoji: "✅", reacted: true })).status).toBe(200);
+  });
+
+  test("refuses anything but one emoji from the picker's list", async () => {
+    const id = await upload("A question");
+    const root = await comment(id, "Root");
+
+    for (const emoji of ["yes", "👍👍", "👍🏽", "", 1]) {
+      expect((await react(id, root, { emoji, reacted: true })).status).toBe(400);
+    }
+    expect((await react(id, root, { emoji: "👍", reacted: "yes" })).status).toBe(400);
+    expect((await read(id))[0]?.reactions).toEqual([]);
+  });
+
+  test("refuses a comment on another artifact", async () => {
+    const first = await upload("First");
+    const second = await upload("Second");
+    const root = await comment(first, "Root");
+
+    expect((await react(second, root, { emoji: "👍", reacted: true })).status).toBe(404);
+  });
+});
+
 describe("made in the web app", () => {
   test("marks versions and comments from the web app, and not those from an agent", async () => {
     const id = await upload("A question");

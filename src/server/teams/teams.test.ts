@@ -381,6 +381,27 @@ describe("with teams on", () => {
     });
   });
 
+  test("a guest who reacts to a comment gets no email address back", async () => {
+    const { comment } = await json<{ comment: { id: string } }>(
+      cookies.member,
+      `/api/artifacts/${contract}/comments`,
+      { method: "POST", body: { body: "Please sign" } },
+      201,
+    );
+    const react = async (cookie: string) =>
+      (
+        await json<{ comment: { author: { email: string | null } } }>(
+          cookie,
+          `/api/artifacts/${contract}/comments/${comment.id}/reactions`,
+          { method: "PUT", body: { emoji: "👍", reacted: true } },
+        )
+      ).comment.author.email;
+    expect(await react(cookies.guest)).toBeNull();
+    // The second reaction changes nothing, which returns the comment by another path.
+    expect(await react(cookies.guest)).toBeNull();
+    expect(await react(cookies.member)).toBe(MEMBER.email);
+  });
+
   test("a guest sees the profile of someone whose work they can read, and nobody else's", async () => {
     expect((await call(cookies.guest, `/api/users/${ids.member}`)).status).toBe(200);
     expect((await call(cookies.guest, `/api/users/${ids.guest}`)).status).toBe(200);

@@ -569,6 +569,20 @@ export const migrations: readonly Migration[] = [
     `,
   },
   {
+    // Reactions follow their comment, so merging artifacts moves them with it.
+    id: "029-comment-reactions",
+    sql: `
+      create table commentReactions (
+        commentId text not null references artifactComments (id) on delete cascade,
+        authorId text not null references "user" ("id"),
+        emoji text not null,
+        createdAt integer not null,
+        primary key (commentId, authorId, emoji)
+      );
+      create index commentReactions_created_at on commentReactions (createdAt);
+    `,
+  },
+  {
     // A comment is read once it appeared on screen in the comments panel. A
     // reader's own comments have no row: they are always read.
     //
