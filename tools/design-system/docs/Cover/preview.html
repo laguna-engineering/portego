@@ -1,0 +1,36 @@
+<!-- @dsCard height=288 -->
+<style>
+body{margin:0;background:var(--page)}
+.cover{position:relative;width:960px;height:288px;overflow:hidden;background:var(--page)}
+.cover svg{position:absolute;left:0;top:0}
+.b-accent{fill:var(--accent)}
+.b-ink{fill:var(--ink)}
+.b-m1{fill:var(--mark-1)}
+.b-m3{fill:var(--mark-3)}
+.b-ground{fill:var(--page)}
+.name{position:absolute;left:40px;top:144px;max-width:880px;margin:0;font-family:var(--font-serif-display);font-weight:500;font-size:64px;line-height:.95;color:var(--ink);letter-spacing:0}
+.tag{position:absolute;left:40px;top:220px;max-width:440px;margin:0;font-family:var(--font-sans);font-size:14px;line-height:1.5;color:var(--ink-muted)}
+</style>
+<div class="cover">
+<svg width="960" height="112" viewBox="0 0 960 112" aria-hidden="true">
+<!--
+blocks: accent slab 384x112 (24 x space-4 wide, 112 = space-12 x 2 + space-4), ink slab 576x112, both bleeding off top; arches in mark-1 / mark-3; one arch cut from the accent slab in page.
+arrangement: top-band skeleton (name too wide for the 440px zone): a horizontal strip of two unequal slabs, an arcade running across the dark one.
+pattern: literal motif, the arch — "portego" is the arcaded hall, and the logo is an arch mark; arches are half-rounds built from radius-pill on space-12 widths.
+scales: arch width space-12 (48px), gap space-4 (16px), pitch 64px, arch height 80px = space-12 + space-8, top inset space-8 (32px); big cut-out arch 96px = 2 x space-12.
+-->
+<rect class="b-accent" x="0" y="0" width="384" height="112"/>
+<rect class="b-ink" x="384" y="0" width="576" height="112"/>
+<path class="b-ground" d="M144 112V80A48 48 0 0 1 240 80V112Z"/>
+<path class="b-m1" d="M416 112V56A24 24 0 0 1 464 56V112Z"/>
+<path class="b-m3" d="M480 112V56A24 24 0 0 1 528 56V112Z"/>
+<path class="b-m1" d="M544 112V56A24 24 0 0 1 592 56V112Z"/>
+<path class="b-m3" d="M608 112V56A24 24 0 0 1 656 56V112Z"/>
+<path class="b-m1" d="M672 112V56A24 24 0 0 1 720 56V112Z"/>
+<path class="b-m3" d="M736 112V56A24 24 0 0 1 784 56V112Z"/>
+<path class="b-m1" d="M800 112V56A24 24 0 0 1 848 56V112Z"/>
+<path class="b-m3" d="M864 112V56A24 24 0 0 1 912 56V112Z"/>
+</svg>
+<h1 class="name">Portego Design System</h1>
+<p class="tag">Cream paper, a quiet verdigris accent and IBM Plex: a calm tool for coders.</p>
+</div>

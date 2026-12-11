@@ -17,7 +17,7 @@
     "merge-artifacts": "bun run src/server/storage/merge.ts",
     "start": "NODE_ENV=production bun run dist/server/index.js",
     "typecheck": "tsc --noEmit && bun run typecheck:tools",
-    "typecheck:tools": "tsc --noEmit -p tools/portego-upload/tsconfig.json",
+    "typecheck:tools": "tsc --noEmit -p tools/portego-upload/tsconfig.json && tsc --noEmit -p tools/design-system/tsconfig.json",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "bun run test:server && bun run test:web && bun run test:tools",
@@ -26,6 +26,7 @@
     "test:tools": "bun test tools",
     "build:upload-tool": "bun run tools/portego-upload/build.ts",
     "generate:upload-tool": "bun run tools/portego-upload/generate.ts",
+    "build:design-system": "bun run tools/design-system/build.ts",
     "test:e2e": "bun run build:web && bun test e2e",
     "test:ci": "bun run build:web && bun run scripts/test-all.ts"
   },
