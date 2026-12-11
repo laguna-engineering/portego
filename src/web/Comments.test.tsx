@@ -33,6 +33,7 @@ function comment(overrides: Record<string, unknown> = {}) {
     parentId: null,
     versionId: "artifact-1",
     versionNumber: 1,
+    reactions: [],
     ...overrides,
   };
 }
@@ -115,6 +116,38 @@ describe("writing", () => {
     await waitFor(() => expect(draft.value).toBe(""));
 
     expect(posted).toEqual(["First\nline", "Second"]);
+  });
+
+  test("turns a typed :+1 or :-1 into a thumb, so a vote takes three keys", async () => {
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    const draft = (await screen.findByLabelText("Add a comment")) as HTMLTextAreaElement;
+
+    await userEvent.type(draft, ":+1 ship it, :-1 on the copy");
+    expect(draft.value).toBe("👍 ship it, 👎 on the copy");
+
+    // The caret stays after the emoji, so typing goes on in place.
+    await userEvent.clear(draft);
+    await userEvent.type(draft, "a b");
+    await userEvent.type(draft, ":+1", { initialSelectionStart: 2, initialSelectionEnd: 2 });
+    await userEvent.keyboard("!");
+    expect(draft.value).toBe("a 👍!b");
+  });
+
+  test("leaves a shortcode joined to a word, pasted, or reached by deleting as written", async () => {
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    const draft = (await screen.findByLabelText("Add a comment")) as HTMLTextAreaElement;
+
+    await userEvent.type(draft, "3:+1 a:-1");
+    expect(draft.value).toBe("3:+1 a:-1");
+
+    await userEvent.clear(draft);
+    await userEvent.click(draft);
+    await userEvent.paste(":+12");
+    expect(draft.value).toBe(":+12");
+    await userEvent.keyboard("{Backspace}");
+    expect(draft.value).toBe(":+1");
   });
 
   test("keeps the whole composer in view while the reader types", async () => {
@@ -849,5 +882,172 @@ describe("solved threads", () => {
     await userEvent.click(screen.getByRole("button", { name: "Reply" }));
 
     expect(await screen.findByRole("button", { name: "Mark as solved" })).toBeDefined();
+  });
+});
+
+describe("reactions", () => {
+  const ME = { id: "user-1", name: "A Person" };
+  const MAYA = { id: "user-2", name: "Maya Chen" };
+  const SOLVED = { at: new Date().toISOString(), by: MAYA };
+
+  type Listed = { id: string; reactions: { emoji: string; authors: { id: string }[] }[] };
+
+  /** Answers like the server: a PUT adds or removes the reader's emoji on the comment. */
+  function serve(list: Listed[], sent: unknown[] = []) {
+    stubFetch((path, init) => {
+      if (init?.method === "PUT") {
+        const { emoji, reacted } = JSON.parse(String(init.body)) as {
+          emoji: string;
+          reacted: boolean;
+        };
+        const id = path.split("/").at(-2);
+        sent.push({ id, emoji, reacted });
+        const target = list.find((item) => item.id === id) as Listed;
+        const others = target.reactions
+          .map((reaction) => ({
+            ...reaction,
+            authors: reaction.authors.filter(
+              (author) => author.id !== ME.id || reaction.emoji !== emoji,
+            ),
+          }))
+          .filter((reaction) => reaction.authors.length > 0);
+        const existing = others.find((reaction) => reaction.emoji === emoji);
+        if (reacted && existing) existing.authors.push(ME);
+        if (reacted && !existing) others.push({ emoji, authors: [ME] });
+        target.reactions = others;
+        return { body: { comment: target } };
+      }
+      return { body: { readIds: [], comments: list } };
+    });
+  }
+
+  beforeEach(() => window.localStorage.clear());
+
+  test("shows one chip per emoji with its count, marks the reader's own, and names who reacted", async () => {
+    serve([
+      comment({
+        id: "root-1",
+        reactions: [
+          { emoji: "👍", authors: [MAYA, ME] },
+          { emoji: "👀", authors: [MAYA] },
+        ],
+      }),
+    ]);
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+
+    const mine = await screen.findByRole("button", {
+      name: "👍 2, including you. Remove your reaction",
+    });
+    const theirs = screen.getByRole("button", { name: "👀 1. Add your reaction" });
+    expect(mine.getAttribute("aria-pressed")).toBe("true");
+    expect(theirs.getAttribute("aria-pressed")).toBe("false");
+    expect(document.getElementById(mine.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Maya Chen and you",
+    );
+  });
+
+  test("a chip adds the reader's reaction, and takes it back on a second click", async () => {
+    const sent: unknown[] = [];
+    serve([comment({ id: "root-1", reactions: [{ emoji: "👀", authors: [MAYA] }] })], sent);
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "👀 1. Add your reaction" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "👀 2, including you. Remove your reaction" }),
+    );
+
+    expect(sent).toEqual([
+      { id: "root-1", emoji: "👀", reacted: true },
+      { id: "root-1", emoji: "👀", reacted: false },
+    ]);
+    expect(await screen.findByRole("button", { name: "👀 1. Add your reaction" })).toBeDefined();
+  });
+
+  test("offers six emoji and no check mark, so nothing competes with Mark as solved", async () => {
+    serve([comment({ id: "root-1" })]);
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add reaction" }));
+
+    const row = within(screen.getByRole("group", { name: "React with" }));
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "👍",
+      "🙏",
+      "🤔",
+      "⚠️",
+      "🎉",
+      "👀",
+      "More",
+    ]);
+    expect(document.activeElement?.textContent).toBe("👍");
+  });
+
+  test("reacts from the quick row, closes it, and gives focus back to the add button", async () => {
+    const sent: unknown[] = [];
+    serve([comment({ id: "root-1" })], sent);
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    const add = await screen.findByRole("button", { name: "Add reaction" });
+
+    await userEvent.click(add);
+    await userEvent.keyboard("{ArrowRight}{Enter}");
+
+    expect(sent).toEqual([{ id: "root-1", emoji: "🙏", reacted: true }]);
+    expect(screen.queryByRole("dialog", { name: "Reactions" })).toBeNull();
+    expect(document.activeElement).toBe(add);
+    expect(await screen.findByRole("button", { name: /^🙏 1, including you/ })).toBeDefined();
+  });
+
+  test("closes on Escape without reacting", async () => {
+    const sent: unknown[] = [];
+    serve([comment({ id: "root-1" })], sent);
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    const add = await screen.findByRole("button", { name: "Add reaction" });
+
+    await userEvent.click(add);
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Reactions" })).toBeNull();
+    expect(document.activeElement).toBe(add);
+    expect(sent).toEqual([]);
+  });
+
+  test("reacts to replies, and to a solved thread without reopening it", async () => {
+    const sent: unknown[] = [];
+    serve(
+      [
+        comment({ id: "root-1", body: "Open one" }),
+        comment({ id: "reply-1", body: "An answer", parentId: "root-1" }),
+        comment({ id: "root-2", body: "Settled one", solved: SOLVED }),
+      ],
+      sent,
+    );
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    await screen.findByText("An answer");
+    await userEvent.click(screen.getByRole("switch", { name: "Show solved" }));
+
+    const adds = screen.getAllByRole("button", { name: "Add reaction" });
+    expect(adds).toHaveLength(3);
+    await userEvent.click(at(adds, 2));
+    await userEvent.click(screen.getByRole("button", { name: "🙏" }));
+
+    expect(sent).toEqual([{ id: "root-2", emoji: "🙏", reacted: true }]);
+    expect(await screen.findByText(/Solved by Maya Chen/)).toBeDefined();
+  });
+
+  test("finds any emoji by name in the full picker, check marks included, and remembers it", async () => {
+    const sent: unknown[] = [];
+    serve([comment({ id: "root-1" })], sent);
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add reaction" }));
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.type(await screen.findByLabelText("Search emoji"), "check mark button{Enter}");
+
+    expect(sent).toEqual([{ id: "root-1", emoji: "✅", reacted: true }]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add reaction" }));
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const frequent = await screen.findByRole("group", { name: "Frequent" });
+    expect(within(frequent).getByRole("button", { name: "Check mark button" })).toBeDefined();
   });
 });

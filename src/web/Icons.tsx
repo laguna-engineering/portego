@@ -262,3 +262,16 @@ export function SearchIcon({ size = 16 }: { size?: number }) {
     </Icon>
   );
 }
+
+export function ReactIcon() {
+  return (
+    <Icon>
+      <path d="M16.8 11.2A7 7 0 1 1 12.8 7.2" />
+      <path d="M7.5 16a3.2 3.2 0 0 0 5 0" />
+      <path d="M7.5 11.5h.01" />
+      <path d="M12.5 11.5h.01" />
+      <path d="M19 2v6" />
+      <path d="M16 5h6" />
+    </Icon>
+  );
+}

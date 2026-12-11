@@ -243,6 +243,34 @@ describe("the whole flow in a browser", () => {
     await context.close();
   });
 
+  test("keeps a solved thread's one-line summary inside the panel, however long the comment", async () => {
+    const id = await uploadArtifact(app, { title: "Long summary", html: SELF_CONTAINED_ARTIFACT });
+    const session = await app.server.auth.api.getSession({
+      headers: new Headers({ cookie: await app.server.signIn() }),
+    });
+    const authorId = session?.user.id ?? "";
+    const comment = app.server.artifacts.addComment(id, {
+      authorId,
+      body: "This thread was settled after a long discussion about the rollout window and the review",
+    });
+    app.server.artifacts.setCommentSolved(id, comment.id, true, authorId);
+
+    const context = await app.signedIn();
+    const page = await context.newPage();
+    await page.goto(`${app.server.origin}/a/${id}`);
+    await page.getByRole("button", { name: "Versions & comments" }).click();
+    await page.getByRole("switch", { name: "Show solved" }).click();
+    await page.locator(".comment-summary").waitFor();
+
+    // A summary as wide as its text would widen every card and push them past the panel's edge.
+    const overflow = await page
+      .locator(".comments-panel")
+      .evaluate((panel) => panel.scrollWidth - panel.clientWidth);
+    expect(overflow).toBe(0);
+
+    await context.close();
+  });
+
   test("outlines the comments badge once every open comment has scrolled into view in the panel", async () => {
     const id = await uploadArtifact(app, { title: "Many comments", html: SELF_CONTAINED_ARTIFACT });
     const colleague = await app.server.auth.api.getSession({

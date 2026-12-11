@@ -26,7 +26,11 @@ export type Comment = {
   inApp: boolean;
   /** Set on a root comment whose thread is solved. Always null on a reply. */
   solved: { at: Date; by: { id: string; name: string } } | null;
+  /** One entry per emoji, in the order each was first used; authors oldest first. */
+  reactions: Reaction[];
 };
+
+export type Reaction = { emoji: string; authors: { id: string; name: string }[] };
 
 export type CommentStore = {
   list: (artifactId: string) => Comment[];
@@ -53,6 +57,13 @@ export type CommentStore = {
     actorId: string,
     options?: { inApp?: boolean },
   ) => Comment | null;
+  /** Adds or removes one person's emoji on a comment. Returns whether anything changed. */
+  react: (input: {
+    commentId: string;
+    authorId: string;
+    emoji: string;
+    reacted: boolean;
+  }) => boolean;
   /** The artifact's comments that this reader saw in the comments panel. Their own are not listed. */
   readIds: (userId: string, artifactId: string) => string[];
   /** Records comments as read. Ids of comments on another artifact are ignored. */
@@ -88,7 +99,34 @@ const SELECT_COMMENT = `
     left join "user" solver on solver.id = artifactComments.solvedBy
     left join userDisplayNames solverDisplayName on solverDisplayName.userId = solver.id`;
 
-function toComment(row: Row): Comment {
+type ReactionRow = { commentId: string; emoji: string; authorId: string; authorName: string };
+
+const SELECT_REACTIONS = `
+  select commentReactions.commentId, commentReactions.emoji, commentReactions.authorId,
+    ${USER_NAME} as authorName
+  from commentReactions
+    join "user" on "user".id = commentReactions.authorId
+    ${JOIN_DISPLAY_NAME}`;
+
+function groupReactions(rows: ReactionRow[]): Map<string, Reaction[]> {
+  const byComment = new Map<string, Reaction[]>();
+  for (const row of rows) {
+    let reactions = byComment.get(row.commentId);
+    if (!reactions) {
+      reactions = [];
+      byComment.set(row.commentId, reactions);
+    }
+    let reaction = reactions.find((existing) => existing.emoji === row.emoji);
+    if (!reaction) {
+      reaction = { emoji: row.emoji, authors: [] };
+      reactions.push(reaction);
+    }
+    reaction.authors.push({ id: row.authorId, name: row.authorName });
+  }
+  return byComment;
+}
+
+function toComment(row: Row, reactions: Reaction[] = []): Comment {
   return {
     id: row.id,
     artifactId: row.artifactId,
@@ -104,6 +142,7 @@ function toComment(row: Row): Comment {
       row.solvedAt !== null && row.solvedBy !== null
         ? { at: new Date(row.solvedAt), by: { id: row.solvedBy, name: row.solverName ?? "" } }
         : null,
+    reactions,
   };
 }
 
@@ -120,7 +159,14 @@ export function createCommentStore(options: { database: Database }): CommentStor
     const row = database
       .query(`${SELECT_COMMENT} where artifactComments.id = ?`)
       .get(id) as Row | null;
-    return row ? toComment(row) : null;
+    if (!row) return null;
+    const reactions = database
+      .query(
+        `${SELECT_REACTIONS} where commentReactions.commentId = ?
+         order by commentReactions.createdAt, commentReactions.rowid`,
+      )
+      .all(id) as ReactionRow[];
+    return toComment(row, groupReactions(reactions).get(id));
   };
 
   return {
@@ -133,7 +179,17 @@ export function createCommentStore(options: { database: Database }): CommentStor
            order by artifactComments.createdAt, artifactComments.id`,
         )
         .all(artifactId) as Row[];
-      return rows.map(toComment);
+      const reactions = groupReactions(
+        database
+          .query(
+            `${SELECT_REACTIONS}
+               join artifactComments on artifactComments.id = commentReactions.commentId
+             where artifactComments.artifactId = ?
+             order by commentReactions.createdAt, commentReactions.rowid`,
+          )
+          .all(artifactId) as ReactionRow[],
+      );
+      return rows.map((row) => toComment(row, reactions.get(row.id)));
     },
 
     add(input) {
@@ -212,6 +268,22 @@ export function createCommentStore(options: { database: Database }): CommentStor
           );
       })();
       return get(id);
+    },
+
+    react({ commentId, authorId, emoji, reacted }) {
+      const result = reacted
+        ? database
+            .query(
+              `insert into commentReactions (commentId, authorId, emoji, createdAt)
+               values (?, ?, ?, ?) on conflict do nothing`,
+            )
+            .run(commentId, authorId, emoji, Date.now())
+        : database
+            .query(
+              "delete from commentReactions where commentId = ? and authorId = ? and emoji = ?",
+            )
+            .run(commentId, authorId, emoji);
+      return result.changes > 0;
     },
 
     readIds(userId, artifactId) {

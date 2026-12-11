@@ -359,6 +359,7 @@ describe("artifact", () => {
                   versionNumber: 1,
                   inApp: true,
                   fromMarkdown: false,
+                  reactions: [],
                 },
               ],
             },

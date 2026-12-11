@@ -20,11 +20,14 @@ export type ActivityReason =
   /** A reply to the user's comment, which reaches them whatever they follow. */
   | { kind: "reply" }
   /** Someone solved or reopened the user's thread, which reaches them whatever they follow. */
-  | { kind: "thread" };
+  | { kind: "thread" }
+  /** Someone reacted to the user's comment. Reactions reach nobody else. */
+  | { kind: "reaction" };
 
 /**
  * One thing that happened to an artifact. `id` is the id of the version,
- * comment, change, or entry write.
+ * comment, change, or entry write. Reactions to one comment make one item,
+ * `reaction:<commentId>`, dated by the newest of them.
  */
 export type Activity = {
   id: string;
@@ -44,6 +47,17 @@ export type Activity = {
   | { kind: "link.changed"; change: LinkChange }
   /** `commentId` is the thread's root comment. */
   | { kind: "thread.changed"; change: ThreadChange; commentId: string }
+  /**
+   * Reactions by others to the user's comment. `actor` reacted last, `emoji`
+   * is newest first, and `reactors` counts the people, actor included.
+   */
+  | {
+      kind: "comment.reacted";
+      commentId: string;
+      commentBody: string;
+      emoji: string[];
+      reactors: number;
+    }
 );
 
 export type ActivityStore = {
@@ -82,7 +96,7 @@ export type ActivityStore = {
 };
 
 type Row = {
-  source: "version" | "comment" | "status" | "entry" | "link" | "thread";
+  source: "version" | "comment" | "status" | "entry" | "link" | "thread" | "reaction";
   id: string;
   createdAt: number;
   actorId: string;
@@ -114,6 +128,9 @@ type Row = {
 //
 // An upload is seen by version number only. A visit to a page that still
 // shows an older version leaves the newer upload unread.
+//
+// Only reactions to the user's own comments are selected, one row per
+// comment, and no watch level reaches them.
 const SELECT_ACTIVITY = `
   with recursive watched (folderId, level, viaId) as (
     select folderId, level, folderId from folderSubscriptions where userId = ?
@@ -126,10 +143,13 @@ const SELECT_ACTIVITY = `
     select activity.*, artifacts.title as artifactTitle, ${USER_NAME} as actorName,
       artifactSubscriptions.level as ownLevel, artifactSubscriptions.reason as ownReason,
       via.id as viaFolderId, via.name as viaFolderName,
-      case coalesce(artifactSubscriptions.level, watched.level)
-        when 'all' then 1
-        when 'versions' then activity.source = 'version'
-        else 0
+      case
+        when activity.source = 'reaction' then 0
+        else case coalesce(artifactSubscriptions.level, watched.level)
+          when 'all' then 1
+          when 'versions' then activity.source = 'version'
+          else 0
+        end
       end as byLevel,
       coalesce(parentComment.authorId = ?, 0) as inViewersThread,
       activity.source = 'link' and artifacts.createdBy = ? as linkToCreator,
@@ -156,6 +176,22 @@ const SELECT_ACTIVITY = `
       union all
       select 'thread', id, createdAt, actorId, artifactId, inApp, null, commentId, change, null
       from commentStatusChanges where createdAt >= ?
+      union all
+      select 'reaction', 'reaction:' || commentId, createdAt, authorId, artifactId, 1, null,
+        commentId, null, null
+      from (
+        select commentReactions.commentId, commentReactions.authorId, commentReactions.createdAt,
+          artifactComments.artifactId,
+          row_number() over (
+            partition by commentReactions.commentId
+            order by commentReactions.createdAt desc, commentReactions.rowid desc
+          ) as newest
+        from commentReactions
+          join artifactComments on artifactComments.id = commentReactions.commentId
+        where commentReactions.createdAt >= ? and artifactComments.authorId = ?
+          and commentReactions.authorId <> ?
+      )
+      where newest = 1
     ) activity
       join artifacts on artifacts.id = activity.artifactId
       join "user" on "user".id = activity.actorId
@@ -181,11 +217,14 @@ function reasonOf(row: Row): ActivityReason | null {
       folder: { id: row.viaFolderId as string, name: row.viaFolderName as string },
     };
   }
+  if (row.source === "reaction") return { kind: "reaction" };
   if (row.inViewersThread) return { kind: row.source === "thread" ? "thread" : "reply" };
   return row.linkToCreator ? { kind: "uploaded" } : null;
 }
 
-function toActivity(row: Row): Activity {
+type ReactionDetails = { commentBody: string; emoji: string[]; reactors: number };
+
+function toActivity(row: Row, reactionDetails: (commentId: string) => ReactionDetails): Activity {
   const base = {
     id: row.id,
     createdAt: new Date(row.createdAt),
@@ -212,6 +251,10 @@ function toActivity(row: Row): Activity {
       change: row.change as ThreadChange,
       commentId: row.parentId as string,
     };
+  }
+  if (row.source === "reaction") {
+    const commentId = row.parentId as string;
+    return { ...base, kind: "comment.reacted", commentId, ...reactionDetails(commentId) };
   }
   if (row.versionNumber === 1) return { ...base, kind: "artifact.created" };
   return { ...base, kind: "version.created", versionNumber: row.versionNumber as number };
@@ -242,6 +285,9 @@ export function createActivityStore(options: { database: Database }): ActivitySt
           since,
           since,
           since,
+          since,
+          userId,
+          userId,
           userId,
           userId,
           userId,
@@ -249,7 +295,23 @@ export function createActivityStore(options: { database: Database }): ActivitySt
           scope === "everyone" ? 1 : 0,
           limit,
         ) as Row[];
-      return rows.map(toActivity);
+      const reactionDetails = (commentId: string): ReactionDetails => {
+        const reactions = database
+          .query(
+            `select emoji, authorId from commentReactions where commentId = ? and authorId <> ?
+             order by createdAt desc, rowid desc`,
+          )
+          .all(commentId, userId) as { emoji: string; authorId: string }[];
+        const comment = database
+          .query("select body from artifactComments where id = ?")
+          .get(commentId) as { body: string };
+        return {
+          commentBody: comment.body,
+          emoji: [...new Set(reactions.map((reaction) => reaction.emoji))],
+          reactors: new Set(reactions.map((reaction) => reaction.authorId)).size,
+        };
+      };
+      return rows.map((row) => toActivity(row, reactionDetails));
     },
 
     readAt,

@@ -91,7 +91,11 @@ export type Comment = {
   inApp: boolean;
   /** Set on a root comment whose thread is solved. Always null on a reply. */
   solved: { at: string; by: { id: string; name: string } } | null;
+  /** One entry per emoji, in the order each was first used; authors oldest first. */
+  reactions: Reaction[];
 };
+
+export type Reaction = { emoji: string; authors: { id: string; name: string }[] };
 
 /** `artifactCount` counts artifacts filed or tagged directly, including solved and archived ones. */
 export type Folder = { id: string; name: string; parentId: string | null; artifactCount: number };
@@ -673,13 +677,21 @@ export type ActivityItem = {
   | { kind: "link.changed"; change: "created" | "revoked" }
   /** `commentId` is the thread's root comment. */
   | { kind: "thread.changed"; change: "solved" | "reopened"; commentId: string }
+  /** Reactions to the reader's comment. `actor` reacted last; `emoji` is newest first. */
+  | {
+      kind: "comment.reacted";
+      commentId: string;
+      commentBody: string;
+      emoji: string[];
+      reactors: number;
+    }
 );
 
 /** The last seven days, newest first. `readAt` is when the reader last opened the list. */
 export type ActivityFeed = { items: ActivityItem[]; readAt: string | null };
 
 export type ActivityReason =
-  | { kind: "uploaded" | "commented" | "chosen" | "reply" | "thread" }
+  | { kind: "uploaded" | "commented" | "chosen" | "reply" | "thread" | "reaction" }
   | { kind: "folder"; folder: { id: string; name: string } };
 
 /** "following" is what reaches the bell. "everyone" is everything the reader can see. */
@@ -868,6 +880,23 @@ export function setCommentSolved(
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ solved }),
+    },
+  ).then((response) => response.comment);
+}
+
+/** Adds or removes the reader's emoji on a comment or a reply. */
+export function setReaction(
+  artifactId: string,
+  commentId: string,
+  emoji: string,
+  reacted: boolean,
+): Promise<Comment> {
+  return request<{ comment: Comment }>(
+    `/api/artifacts/${encodeURIComponent(artifactId)}/comments/${encodeURIComponent(commentId)}/reactions`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ emoji, reacted }),
     },
   ).then((response) => response.comment);
 }

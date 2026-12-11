@@ -39,20 +39,29 @@ function describe(item: ActivityItem, count = 1): string {
       return item.change === "solved"
         ? `marked a thread on ${artifact.title} solved`
         : `reopened a thread on ${artifact.title}`;
+    case "comment.reacted": {
+      const others = item.reactors - 1;
+      const who = others === 0 ? "" : `and ${others} ${others === 1 ? "other" : "others"} `;
+      const extra = item.emoji.length > 3 ? ` +${item.emoji.length - 3}` : "";
+      return `${who}reacted ${item.emoji.slice(0, 3).join(" ")}${extra} to your comment on ${artifact.title}`;
+    }
   }
 }
 
 function targetOf(item: ActivityItem): ArtifactTarget | undefined {
   if (item.kind === "version.created") return { versionId: item.id };
   if (item.kind === "comment.created") return { commentId: item.id };
-  if (item.kind === "thread.changed") return { commentId: item.commentId };
+  if (item.kind === "thread.changed" || item.kind === "comment.reacted") {
+    return { commentId: item.commentId };
+  }
   return undefined;
 }
 
 /** Why the item is in the list, and the change that would take it out or bring it in. */
 function why(item: ActivityItem): {
   text: string;
-  action: { label: string; target: SubscriptionTarget; level: SubscriptionLevel };
+  /** Absent when no watch level changes whether such items arrive. */
+  action?: { label: string; target: SubscriptionTarget; level: SubscriptionLevel };
 } {
   const artifact: SubscriptionTarget = { kind: "artifacts", id: item.artifact.id };
   const stop = { label: "Stop watching", target: artifact, level: "none" as const };
@@ -79,9 +88,31 @@ function why(item: ActivityItem): {
       return { text: "A reply to your comment", action: watch };
     case "thread":
       return { text: "Your thread", action: watch };
+    case "reaction":
+      return { text: "You wrote this comment" };
     default:
       return { text: "Not watching", action: watch };
   }
+}
+
+function Why({
+  reason,
+  onAct,
+}: {
+  reason: ReturnType<typeof why>;
+  onAct: (action: NonNullable<ReturnType<typeof why>["action"]>) => void;
+}) {
+  const { text, action } = reason;
+  return (
+    <span className="activity-why">
+      <span>{text}</span>
+      {action ? (
+        <button type="button" className="link" onClick={() => onAct(action)}>
+          {action.label}
+        </button>
+      ) : null}
+    </span>
+  );
 }
 
 function isUnread(item: ActivityItem, readAt: string | null): boolean {
@@ -185,8 +216,7 @@ export function NotificationBell({
     }
   });
 
-  async function act(item: ActivityItem) {
-    const { action } = why(item);
+  async function act(action: NonNullable<ReturnType<typeof why>["action"]>) {
     try {
       await setSubscription(action.target, action.level);
     } catch {
@@ -298,12 +328,10 @@ export function NotificationBell({
                     >
                       <RelativeTime iso={item.createdAt} />
                     </button>
-                    <span className="activity-why">
-                      <span>{why(item).text}</span>
-                      <button type="button" className="link" onClick={() => void act(item)}>
-                        {why(item).action.label}
-                      </button>
-                    </span>
+                    {item.kind === "comment.reacted" ? (
+                      <span className="activity-quote">“{item.commentBody}”</span>
+                    ) : null}
+                    <Why reason={why(item)} onAct={(action) => void act(action)} />
                   </li>
                 ))}
               </ul>
