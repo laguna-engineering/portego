@@ -123,12 +123,15 @@ describe("the credentials file", () => {
     expect(resolveOrigin({ store: signedIn, brand: moved })).toBe("https://docs.acme.example");
   });
 
-  test("the first sign-in of a company's build with no deployment built in becomes its default", () => {
-    const signedIn = withToken({ tokens: {} }, "https://docs.globex.example", token, {
+  // The sign-in can run under one project's PORTEGO_ORIGIN, which must not
+  // become the deployment of every other project.
+  test("a sign-in does not give a company's build with no deployment built in a default", () => {
+    const signedIn = withToken({ tokens: {} }, "https://project.globex.example", token, {
       makeDefault: false,
       brand: globex,
     });
+    expect(signedIn.tokens["https://project.globex.example"]).toEqual(token);
     expect(signedIn.defaultOrigin).toBeUndefined();
-    expect(resolveOrigin({ store: signedIn, brand: globex })).toBe("https://docs.globex.example");
+    expect(resolveOrigin({ store: signedIn, brand: globex })).toBeUndefined();
   });
 });

@@ -79,9 +79,10 @@ export function resolveOrigin(sources: {
 }
 
 /**
- * The first sign-in becomes the default, except in a build with a deployment
- * built in: storing that one would keep people on it after a newer build
- * names another.
+ * Portego's first sign-in becomes its default. A company's build stores a
+ * default only when asked to: a sign-in under PORTEGO_ORIGIN would make one
+ * project's deployment the default for every project, and a stored built-in
+ * deployment would keep people on it after a newer build names another.
  */
 export function withToken(
   store: Store,
@@ -89,11 +90,15 @@ export function withToken(
   token: Token,
   options: { makeDefault: boolean; brand: Build },
 ): Store {
-  const { brand } = options;
-  const current = ownDefault(store, brand);
-  const next = options.makeDefault ? origin : (current ?? (brand.origin ? undefined : origin));
   const tokens = { ...store.tokens, [origin]: token };
-  if (brand.slug === DEFAULT_BRAND.slug) return { ...store, defaultOrigin: next, tokens };
-  if (!next) return { ...store, tokens };
-  return { ...store, defaultOrigins: { ...store.defaultOrigins, [brand.slug]: next }, tokens };
+  if (options.brand.slug === DEFAULT_BRAND.slug) {
+    const defaultOrigin = options.makeDefault ? origin : (store.defaultOrigin ?? origin);
+    return { ...store, defaultOrigin, tokens };
+  }
+  if (!options.makeDefault) return { ...store, tokens };
+  return {
+    ...store,
+    defaultOrigins: { ...store.defaultOrigins, [options.brand.slug]: origin },
+    tokens,
+  };
 }
