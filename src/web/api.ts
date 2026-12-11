@@ -50,7 +50,7 @@ export type Artifact = {
   seenVersion?: number | null;
   /** Only in a list. Every comment, solved threads included. */
   commentCount?: number;
-  /** Only in a list. Comments by others since the reader's last visit. */
+  /** Only in a list. Comments by others in open threads that the reader has not read. */
   newCommentCount?: number;
 };
 
@@ -786,10 +786,19 @@ export async function removeAvatar(): Promise<void> {
   await request<{ avatar: null }>("/api/me/avatar", { method: "DELETE" });
 }
 
-export function fetchComments(id: string): Promise<Comment[]> {
-  return request<{ comments: Comment[] }>(`/api/artifacts/${encodeURIComponent(id)}/comments`).then(
-    (body) => body.comments,
+/** `readIds` lists the comments the reader has read, not counting their own. */
+export function fetchComments(id: string): Promise<{ comments: Comment[]; readIds: string[] }> {
+  return request<{ comments: Comment[]; readIds: string[] }>(
+    `/api/artifacts/${encodeURIComponent(id)}/comments`,
   );
+}
+
+export function markCommentsRead(artifactId: string, ids: string[]): Promise<void> {
+  return request<void>(`/api/artifacts/${encodeURIComponent(artifactId)}/comments/read`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
 }
 
 /**

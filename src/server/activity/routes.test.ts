@@ -818,19 +818,73 @@ describe("what the folder view shows the reader", () => {
     ]);
   });
 
-  test("counts comments by others after the visit as new, and the reader's own never", async () => {
+  test("counts comments by others in open threads as new, and the reader's own never", async () => {
     const id = await upload("Plan");
     const root = await comment(id, "Looks right");
     server.artifacts.setCommentSolved(id, root, true, await userId(cookie));
-    await send("POST", `/api/activity/read/artifacts/${id}`, { versionNumber: 1 }, reader);
-    await Bun.sleep(2);
     await upload("Plan", id);
     await comment(id, "One more thing");
     await comment(id, "Mine", undefined, reader);
 
     expect(await listed()).toEqual([
-      { title: "Plan", seenVersion: 1, commentCount: 3, newCommentCount: 1 },
+      { title: "Plan", seenVersion: null, commentCount: 3, newCommentCount: 1 },
     ]);
+  });
+
+  // The comments badge in the artifact counts the same way, so the two agree.
+  test("keeps a comment new after a visit, until it appeared in the reader's comments panel", async () => {
+    const id = await upload("Plan");
+    const first = await comment(id, "Looks right");
+    await comment(id, "One more thing");
+    await send("POST", `/api/activity/read/artifacts/${id}`, { versionNumber: 1 }, reader);
+    expect((await listed())[0]?.newCommentCount).toBe(2);
+
+    const res = await send("POST", `/api/artifacts/${id}/comments/read`, { ids: [first] }, reader);
+    expect(res.status).toBe(204);
+
+    expect((await listed())[0]?.newCommentCount).toBe(1);
+    const thread = await server.app.request(`/api/artifacts/${id}/comments`, {
+      headers: { cookie: reader },
+    });
+    expect(((await thread.json()) as { readIds: string[] }).readIds).toEqual([first]);
+    // Read state is the reader's own: the uploader still has nothing new.
+    expect((await listed(cookie))[0]?.newCommentCount).toBe(0);
+  });
+
+  test("counts a new reply as new even when its thread's root was read", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Looks right");
+    await send("POST", `/api/artifacts/${id}/comments/read`, { ids: [root] }, reader);
+    await comment(id, "Actually, one thing", root);
+
+    expect((await listed())[0]?.newCommentCount).toBe(1);
+  });
+
+  test("ignores the id of a comment on another artifact", async () => {
+    const plan = await upload("Plan");
+    const other = await upload("Other");
+    const elsewhere = await comment(other, "Elsewhere");
+
+    const res = await send(
+      "POST",
+      `/api/artifacts/${plan}/comments/read`,
+      { ids: [elsewhere] },
+      reader,
+    );
+
+    expect(res.status).toBe(204);
+    expect((await listed()).find((item) => item.title === "Other")?.newCommentCount).toBe(1);
+  });
+
+  test("refuses to mark comments read on an artifact that does not exist", async () => {
+    const res = await send("POST", "/api/artifacts/nope/comments/read", { ids: [] }, reader);
+    expect(res.status).toBe(404);
+  });
+
+  test("refuses ids that are not a list of strings", async () => {
+    const id = await upload("Plan");
+    const res = await send("POST", `/api/artifacts/${id}/comments/read`, { ids: "all" }, reader);
+    expect(res.status).toBe(400);
   });
 
   test("counts the uploader's own upload seen without counting it a visit", async () => {

@@ -39,7 +39,7 @@ function comment(overrides: Record<string, unknown> = {}) {
 
 describe("reading", () => {
   test("shows each comment with its author and time", async () => {
-    stubFetch(() => ({ body: { comments: [comment()] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [comment()] } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
 
     expect(await screen.findByText("A thought")).toBeDefined();
@@ -49,6 +49,7 @@ describe("reading", () => {
   test("formats links and emphasis in comments and replies", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ body: "Spec at https://acme.example/spec" }),
           comment({ id: "comment-2", parentId: "comment-1", body: "That is _wrong_" }),
@@ -63,7 +64,7 @@ describe("reading", () => {
   });
 
   test("says when there is nothing yet", async () => {
-    stubFetch(() => ({ body: { comments: [] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
 
     expect(await screen.findByText("No comments yet.")).toBeDefined();
@@ -78,7 +79,7 @@ describe("writing", () => {
         posted.push(String(JSON.parse(String(init.body)).body));
         return { status: 201, body: { comment: comment({ id: "comment-2", body: "New one" }) } };
       }
-      return { body: { comments: [] } };
+      return { body: { readIds: [], comments: [] } };
     });
 
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
@@ -97,7 +98,7 @@ describe("writing", () => {
         posted.push(body);
         return { status: 201, body: { comment: comment({ id: `c${posted.length}`, body }) } };
       }
-      return { body: { comments: [] } };
+      return { body: { readIds: [], comments: [] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     const draft = (await screen.findByLabelText("Add a comment")) as HTMLTextAreaElement;
@@ -117,7 +118,7 @@ describe("writing", () => {
   });
 
   test("keeps the whole composer in view while the reader types", async () => {
-    stubFetch(() => ({ body: { comments: [] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     const draft = (await screen.findByLabelText("Add a comment")) as HTMLTextAreaElement;
     const form = draft.form;
@@ -132,7 +133,7 @@ describe("writing", () => {
   });
 
   test("names the shortcut with the modifier of the reader's platform", async () => {
-    stubFetch(() => ({ body: { comments: [] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
     const platform = Object.getOwnPropertyDescriptor(navigator, "platform");
     try {
       Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
@@ -159,7 +160,7 @@ describe("writing", () => {
         posted.push(JSON.parse(String(init.body)));
         return { status: 201, body: { comment: comment({ id: "comment-2", body: "Yes" }) } };
       }
-      return { body: { comments: [] } };
+      return { body: { readIds: [], comments: [] } };
     });
 
     render(<Comments artifactId="artifact-1" currentUserId="user-1" versionId="ver-1" />);
@@ -173,7 +174,7 @@ describe("writing", () => {
     let posts = 0;
     stubFetch((_path, init) => {
       if (init?.method === "POST") posts += 1;
-      return { body: { comments: [] } };
+      return { body: { readIds: [], comments: [] } };
     });
 
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
@@ -187,7 +188,7 @@ describe("writing", () => {
     stubFetch((_path, init) =>
       init?.method === "POST"
         ? { status: 400, body: { error: { code: "INVALID_INPUT", message: "Too long." } } }
-        : { body: { comments: [] } },
+        : { body: { readIds: [], comments: [] } },
     );
 
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
@@ -202,6 +203,7 @@ describe("deleting", () => {
   test("offers delete only on your own comment", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ id: "mine", body: "Mine" }),
           comment({
@@ -227,7 +229,7 @@ describe("deleting", () => {
         deleted.push(path);
         return { status: 204, body: {} };
       }
-      return { body: { comments: [comment()] } };
+      return { body: { readIds: [], comments: [comment()] } };
     });
 
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
@@ -242,7 +244,9 @@ describe("deleting", () => {
 
   test("deletes a comment once confirmed", async () => {
     stubFetch((_path, init) =>
-      init?.method === "DELETE" ? { status: 204, body: {} } : { body: { comments: [comment()] } },
+      init?.method === "DELETE"
+        ? { status: 204, body: {} }
+        : { body: { readIds: [], comments: [comment()] } },
     );
 
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
@@ -255,6 +259,7 @@ describe("deleting", () => {
   test("says how many replies go with a root, and how many are someone else's", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ id: "root-1", body: "Root thought" }),
           comment({ id: "reply-1", body: "Mine too", parentId: "root-1" }),
@@ -280,7 +285,7 @@ describe("deleting", () => {
   });
 
   test("offers no way to edit an existing comment", async () => {
-    stubFetch(() => ({ body: { comments: [comment()] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [comment()] } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
 
     await screen.findByText("A thought");
@@ -292,6 +297,7 @@ describe("threading", () => {
   test("replies render under their root and not as separate top-level entries", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ id: "root-1", body: "Root thought" }),
           comment({
@@ -315,6 +321,7 @@ describe("threading", () => {
   test("clicking Reply opens one composer and opening another closes the first", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({
             id: "root-1",
@@ -353,7 +360,7 @@ describe("threading", () => {
           body: { comment: comment({ id: "reply-1", body: "Thanks", parentId: "root-1" }) },
         };
       }
-      return { body: { comments: [comment({ id: "root-1", body: "Root thought" })] } };
+      return { body: { readIds: [], comments: [comment({ id: "root-1", body: "Root thought" })] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     await screen.findByText("Root thought");
@@ -377,7 +384,7 @@ describe("threading", () => {
           body: { comment: comment({ id: "reply-1", body: "Thanks", parentId: "root-1" }) },
         };
       }
-      return { body: { comments: [comment({ id: "root-1", body: "Root thought" })] } };
+      return { body: { readIds: [], comments: [comment({ id: "root-1", body: "Root thought" })] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     await screen.findByText("Root thought");
@@ -395,6 +402,7 @@ describe("threading", () => {
       if (init?.method === "DELETE") return { status: 204, body: {} };
       return {
         body: {
+          readIds: [],
           comments: [
             comment({ id: "root-1", body: "Root thought" }),
             comment({ id: "reply-1", body: "A reply", parentId: "root-1" }),
@@ -420,7 +428,7 @@ describe("threading", () => {
 
   test("a reply from someone else arriving through a live event lands under the right root", async () => {
     let listed = [comment({ id: "root-1", body: "Root thought" })];
-    stubFetch(() => ({ body: { comments: listed } }));
+    stubFetch(() => ({ body: { readIds: [], comments: listed } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     await screen.findByText("Root thought");
 
@@ -443,7 +451,7 @@ describe("threading", () => {
     let posts = 0;
     stubFetch((_path, init) => {
       if (init?.method === "POST") posts += 1;
-      return { body: { comments: [comment({ id: "root-1", body: "Root thought" })] } };
+      return { body: { readIds: [], comments: [comment({ id: "root-1", body: "Root thought" })] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     await screen.findByText("Root thought");
@@ -459,7 +467,7 @@ describe("threading", () => {
 describe("live updates", () => {
   test("shows a comment somebody else wrote, with no reload", async () => {
     let listed = [comment()];
-    stubFetch(() => ({ body: { comments: listed } }));
+    stubFetch(() => ({ body: { readIds: [], comments: listed } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     expect(await screen.findByText("A thought")).toBeDefined();
 
@@ -473,7 +481,7 @@ describe("live updates", () => {
     let calls = 0;
     stubFetch(() => {
       calls += 1;
-      return { body: { comments: [comment()] } };
+      return { body: { readIds: [], comments: [comment()] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     await screen.findByText("A thought");
@@ -492,7 +500,7 @@ describe("live updates", () => {
         listed.push(created);
         return { body: { comment: created } };
       }
-      return { body: { comments: [...listed] } };
+      return { body: { readIds: [], comments: [...listed] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
     await screen.findByText("A thought");
@@ -511,6 +519,7 @@ describe("anchors", () => {
   test("shows a comment's quote and asks to reveal it in the artifact when clicked", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({
             id: "comment-1",
@@ -537,7 +546,10 @@ describe("anchors", () => {
   test("truncates a long quote so the thread stays scannable", async () => {
     const longQuote = "x".repeat(200);
     stubFetch(() => ({
-      body: { comments: [comment({ anchor: { quote: longQuote, prefix: "", suffix: "" } })] },
+      body: {
+        readIds: [],
+        comments: [comment({ anchor: { quote: longQuote, prefix: "", suffix: "" } })],
+      },
     }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
 
@@ -552,7 +564,7 @@ describe("anchors", () => {
         posted.push(JSON.parse(String(init.body)));
         return { status: 201, body: { comment: comment({ id: "comment-2", body: "Yes" }) } };
       }
-      return { body: { comments: [] } };
+      return { body: { readIds: [], comments: [] } };
     });
     let cleared = false;
     render(
@@ -577,7 +589,7 @@ describe("anchors", () => {
   });
 
   test("lets a pending selection be removed before it is posted", async () => {
-    stubFetch(() => ({ body: { comments: [] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
     let cleared = false;
     render(
       <Comments
@@ -598,6 +610,7 @@ describe("focus", () => {
   test("highlights the comment the artifact reports focusing", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ id: "comment-1", body: "First" }),
           comment({ id: "comment-2", body: "Second" }),
@@ -614,7 +627,7 @@ describe("focus", () => {
 
 describe("embedding", () => {
   test("skips its own heading when a container already renders one", async () => {
-    stubFetch(() => ({ body: { comments: [] } }));
+    stubFetch(() => ({ body: { readIds: [], comments: [] } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" heading={false} />);
 
     await screen.findByText("No comments yet.");
@@ -623,7 +636,7 @@ describe("embedding", () => {
 
   test("reports the comment list to a container that needs it to drive highlights", async () => {
     const listed = [comment()];
-    stubFetch(() => ({ body: { comments: listed } }));
+    stubFetch(() => ({ body: { readIds: [], comments: listed } }));
     const reported: unknown[] = [];
     render(
       <Comments
@@ -642,6 +655,7 @@ describe("versions", () => {
   test("badges a comment from another version and leaves the viewed version's comment unbadged", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ id: "c1", body: "On v2", versionId: "ver-2", versionNumber: 2 }),
           comment({ id: "c2", body: "On v1", versionId: "ver-1", versionNumber: 1 }),
@@ -658,6 +672,7 @@ describe("versions", () => {
   test("badges a reply written on a version other than the one being viewed", async () => {
     stubFetch(() => ({
       body: {
+        readIds: [],
         comments: [
           comment({ id: "root-1", body: "Root thought", versionId: "ver-2", versionNumber: 2 }),
           comment({
@@ -681,7 +696,10 @@ describe("versions", () => {
 
   test("shows no badge when nothing is being viewed in particular", async () => {
     stubFetch(() => ({
-      body: { comments: [comment({ id: "c1", versionId: "ver-9", versionNumber: 9 })] },
+      body: {
+        readIds: [],
+        comments: [comment({ id: "c1", versionId: "ver-9", versionNumber: 9 })],
+      },
     }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
 
@@ -710,7 +728,7 @@ describe("solved threads", () => {
           },
         };
       }
-      return { body: { comments: list } };
+      return { body: { readIds: [], comments: list } };
     });
   }
 
@@ -820,7 +838,7 @@ describe("solved threads", () => {
           body: { comment: comment({ id: "reply-1", body: "Not quite", parentId: "root-1" }) },
         };
       }
-      return { body: { comments: [root] } };
+      return { body: { readIds: [], comments: [root] } };
     });
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
 

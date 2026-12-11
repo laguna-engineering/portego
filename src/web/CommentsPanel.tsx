@@ -23,7 +23,7 @@ export type CommentsPanelProps = {
   anchor: CommentAnchor | null;
   onClearAnchor: () => void;
   onClose: () => void;
-  onComments: (comments: Comment[]) => void;
+  onComments: (comments: Comment[], readIds: ReadonlySet<string>) => void;
   onShowSolvedChange: (shown: boolean) => void;
   onEntries: (entries: Entry[], varda: VardaStatus | null) => void;
   onFocusComment: (id: string) => void;
@@ -178,6 +178,7 @@ export function CommentsPanel({
         onFocusComment={onFocusComment}
         focusedId={focusedId}
         onComments={onComments}
+        open={open}
         onShowSolvedChange={onShowSolvedChange}
         heading={false}
         versionId={viewedId}

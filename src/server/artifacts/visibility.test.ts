@@ -146,6 +146,7 @@ describe("someone else's private artifact", () => {
       ["PATCH", `/api/artifacts/${id}/organization`, { tagIds: [] }],
       ["PATCH", `/api/artifacts/${id}/visibility`, { visibility: "shared" }],
       ["POST", `/api/artifacts/${id}/comments`, { body: "hello" }],
+      ["POST", `/api/artifacts/${id}/comments/read`, { ids: [] }],
       ["PUT", `/api/artifacts/${id}/entries`, { key: "vote", value: 1 }],
       ["DELETE", `/api/artifacts/${id}/entries?key=vote`],
     ];
@@ -177,7 +178,7 @@ describe("someone else's private artifact", () => {
     const artifact = await request(owner, `/api/artifacts/${id}`);
     expect(await artifact.json()).toMatchObject({ artifact: { status: "open" } });
     const comments = await request(owner, `/api/artifacts/${id}/comments`);
-    expect(await comments.json()).toEqual({ comments: [] });
+    expect(await comments.json()).toEqual({ comments: [], readIds: [] });
   });
 
   test("still answers NOT_FOUND for an id that does not exist", async () => {

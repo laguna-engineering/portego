@@ -106,8 +106,11 @@ type HeaderAction = {
   keepsMenuOpen?: boolean;
   /** Puts a dot on the header button, e.g. when the artifact has tags. */
   dot?: boolean;
-  /** Puts a number on the header button, with what it counts for screen readers. */
-  count?: { value: number; description: string };
+  /**
+   * Puts a number on the header button, with what it counts for screen
+   * readers. A read count shows as an outline.
+   */
+  count?: { value: number; description: string; read?: boolean };
   /** Colours the header button, e.g. while the reader watches the artifact. */
   active?: boolean;
 };
@@ -153,7 +156,7 @@ function HeaderControl({
       {action.icon}
       <span>{action.label}</span>
       {action.count ? (
-        <b className="count-badge" aria-hidden="true">
+        <b className={action.count.read ? "count-badge read" : "count-badge"} aria-hidden="true">
           {action.count.value > 99 ? "99+" : action.count.value}
         </b>
       ) : null}
@@ -201,6 +204,7 @@ export function ArtifactFull({
   const [live, setLive] = useState<{ anchor: CommentAnchor; rect: SelectionRect } | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [readCommentIds, setReadCommentIds] = useState<ReadonlySet<string>>(() => new Set());
   const [showSolved, setShowSolved] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [varda, setVarda] = useState<VardaStatus | null>(null);
@@ -309,8 +313,10 @@ export function ArtifactFull({
     [comments],
   );
 
-  const openComments = comments.filter(
-    (comment) => !solvedRoots.has(comment.parentId ?? comment.id),
+  const openList = comments.filter((comment) => !solvedRoots.has(comment.parentId ?? comment.id));
+  const openComments = openList.length;
+  const unreadComments = openList.filter(
+    (comment) => comment.author.id !== currentUserId && !readCommentIds.has(comment.id),
   ).length;
 
   const highlights = useMemo(
@@ -370,8 +376,9 @@ export function ArtifactFull({
   }, [notice]);
 
   const handleComments = useCallback(
-    (list: Comment[]) => {
+    (list: Comment[], readIds: ReadonlySet<string>) => {
       setComments(list);
+      setReadCommentIds(readIds);
       const known = knownComments.current;
       knownComments.current = new Set(list.map((comment) => comment.id));
       if (!known) return;
@@ -772,7 +779,10 @@ export function ArtifactFull({
       openComments > 0
         ? {
             value: openComments,
-            description: openComments === 1 ? "1 open comment" : `${openComments} open comments`,
+            description: `${openComments === 1 ? "1 open comment" : `${openComments} open comments`}, ${
+              unreadComments === 0 ? "all read" : `${unreadComments} unread`
+            }`,
+            read: unreadComments === 0,
           }
         : undefined,
     onSelect: () => setPanelOpen((open) => !open),

@@ -264,3 +264,48 @@ describe("027-artifact-visits", () => {
     }
   });
 });
+
+describe("030-comment-reads", () => {
+  test("counts comments from before the reader's last visit as read, so the folder view keeps its marks", () => {
+    const db = database();
+    appliedMigrations(db);
+    const before = migrations.findIndex((migration) => migration.id === "030-comment-reads");
+    for (const migration of migrations.slice(0, before)) {
+      db.exec(migration.sql);
+      db.query("insert into schema_migrations (id, appliedAt) values (?, ?)").run(migration.id, 1);
+    }
+    for (const id of ["owner", "reader", "stranger"]) {
+      db.query('insert into "user" (id) values (?)').run(id);
+    }
+    db.query(
+      `insert into artifacts
+         (id, title, originalFilename, storageKey, sha256, byteSize, createdBy, createdAt, updatedAt,
+          visibility)
+       values ('a', 't', 'f.html', 'ab/cd/a.html', 'sha', 1, 'owner', 1, 1, 'shared')`,
+    ).run();
+    db.query(
+      `insert into artifactVersions
+         (id, artifactId, number, originalFilename, storageKey, sha256, byteSize, createdBy, createdAt)
+       values ('v1', 'a', 1, 'f.html', 'ab/cd/a.html', 'sha', 1, 'owner', 1)`,
+    ).run();
+    const comment = db.query(
+      `insert into artifactComments (id, artifactId, authorId, body, createdAt, versionId)
+       values (?, 'a', ?, 'b', ?, 'v1')`,
+    );
+    comment.run("before-visit", "owner", 100);
+    comment.run("own", "reader", 100);
+    comment.run("after-visit", "owner", 300);
+    const read = db.query(
+      "insert into artifactReads (userId, artifactId, versionNumber, seenAt) values (?, 'a', 1, ?)",
+    );
+    read.run("reader", 200);
+    // A row from an upload alone, never a visit.
+    read.run("stranger", null);
+
+    applyMigrations(db);
+
+    expect(db.query("select userId, commentId, readAt from commentReads").all()).toEqual([
+      { userId: "reader", commentId: "before-visit", readAt: 200 },
+    ]);
+  });
+});
