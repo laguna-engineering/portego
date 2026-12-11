@@ -12,13 +12,13 @@ import {
 import { EyeIcon, TickIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 
-export const WATCH_LEVELS: { level: SubscriptionLevel; name: string; description: string }[] = [
+export const WATCH_LEVELS: { level: SubscriptionLevel; name: string; description?: string }[] = [
   {
     level: "all",
     name: "All activity",
-    description: "Versions, comments, status changes, and entries",
+    description: "Versions, comments, status changes, and responses",
   },
-  { level: "versions", name: "New versions only", description: "Skip comments and entries" },
+  { level: "versions", name: "New versions only" },
   { level: "none", name: "Not watching", description: "Only replies to your own comments" },
 ];
 
@@ -148,7 +148,7 @@ export function WatchPopover({
             >
               <span className="watch-option-text">
                 <span>{name}</span>
-                <span className="hint">{description}</span>
+                {description ? <span className="hint">{description}</span> : null}
               </span>
               {level === current ? <TickIcon /> : null}
             </button>

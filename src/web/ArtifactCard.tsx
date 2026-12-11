@@ -181,7 +181,7 @@ export function ArtifactCard({
               <span className="badge change">{change === "new" ? "new" : "new version"}</span>
             ) : null}
             {unread ? <span className="badge unread">{unread}</span> : null}
-            {artifact.versionCount > 1 ? (
+            {artifact.versionCount > 1 && !(unread && typeof artifact.seenVersion === "number") ? (
               <span className="badge">v{artifact.versionCount}</span>
             ) : null}
             {artifact.status === "solved" ? <span className="badge solved">solved</span> : null}

@@ -10,6 +10,7 @@ import {
   type CommentAnchor,
   clearEntry,
   type Entry,
+  entryWriteProblem,
   fetchArtifact,
   fetchVersions,
   markVersionsSeen,
@@ -348,9 +349,9 @@ export function ArtifactFull({
       try {
         if (change) await setEntry(artifact.id, key, change.value);
         else await clearEntry(artifact.id, key);
-        setRecorded(change ? `Saved ${key}` : `Removed ${key}`);
+        setRecorded(change ? "Saved" : "Removed");
       } catch (error) {
-        setProblem(error instanceof ApiError ? error.message : "Could not save that entry.");
+        setProblem(entryWriteProblem(error));
       }
     },
     [artifact],
@@ -1006,7 +1007,7 @@ export function ArtifactFull({
         alert={
           newVersion
             ? {
-                message: "New version available!",
+                message: "A new version is available.",
                 action: "Refresh",
                 onAction: () => {
                   setNewVersion(false);

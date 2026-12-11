@@ -216,7 +216,7 @@ export function FolderPicker({ artifacts, onChanged, onClose }: PickerProps) {
   return (
     <Popover
       label="Move to folder"
-      placeholder="Find a folder"
+      placeholder="Find or create a folder"
       query={query}
       onQuery={setQuery}
       onSubmit={() => {
@@ -252,7 +252,6 @@ export function FolderPicker({ artifacts, onChanged, onClose }: PickerProps) {
         </div>
       ) : null}
       {problem ? <p role="alert">{problem}</p> : null}
-      <p className="hint">Type a new name to create a folder.</p>
     </Popover>
   );
 }
@@ -311,7 +310,7 @@ export function TagPicker({ artifacts, onChanged, onClose }: PickerProps) {
   return (
     <Popover
       label="Tags"
-      placeholder="Find a tag"
+      placeholder="Find or create a tag"
       query={query}
       onQuery={setQuery}
       onSubmit={() => {
@@ -341,7 +340,6 @@ export function TagPicker({ artifacts, onChanged, onClose }: PickerProps) {
         </div>
       ) : null}
       {problem ? <p role="alert">{problem}</p> : null}
-      <p className="hint">Type a new name to create a tag.</p>
     </Popover>
   );
 }

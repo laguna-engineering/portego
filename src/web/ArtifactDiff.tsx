@@ -71,12 +71,7 @@ export function ArtifactDiff({
   } else if (state.status === "error") {
     message = <p role="alert">{state.message}</p>;
   } else if (state.before.empty && state.after.empty) {
-    message = (
-      <p className="hint">
-        These versions have no static text. Everything they show is drawn by their own JavaScript,
-        so there is nothing to compare.
-      </p>
-    );
+    message = <p className="hint">These versions have no text to compare.</p>;
   } else if (!rows.some((row) => row.changed)) {
     message = <p className="hint">The text of these versions is the same.</p>;
   }

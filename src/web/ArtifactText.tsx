@@ -42,19 +42,14 @@ export function ArtifactText({ artifactId, versionId = null }: ArtifactTextProps
   if (state.status === "loading") return <p className="hint">Reading the document...</p>;
   if (state.status === "error") return <p role="alert">{state.message}</p>;
   if (state.empty) {
-    return (
-      <p className="hint">
-        This artifact has no static text. Everything it shows is drawn by its own JavaScript, which
-        only runs in the preview.
-      </p>
-    );
+    return <p className="hint">This artifact has no text to show. Open the preview to see it.</p>;
   }
 
   return (
     <>
-      <p className="hint">
-        {state.source === "provided" ? "Provided Markdown." : "Generated from the artifact HTML."}
-      </p>
+      {state.source === "provided" ? null : (
+        <p className="hint">Generated from the artifact HTML.</p>
+      )}
       <pre className="text-view">{state.markdown}</pre>
     </>
   );

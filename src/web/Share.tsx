@@ -11,13 +11,9 @@ import { TickIcon } from "./Icons.tsx";
 
 type Audience = "private" | "shared" | "link";
 
-const AUDIENCES: { audience: Audience; name: string; description: string }[] = [
-  { audience: "private", name: "Only me", description: "Nobody else can see it." },
-  {
-    audience: "shared",
-    name: "Everyone signed in",
-    description: "Everyone who can sign in here can see it.",
-  },
+const AUDIENCES: { audience: Audience; name: string; description?: string }[] = [
+  { audience: "private", name: "Only me" },
+  { audience: "shared", name: "Everyone signed in" },
   {
     audience: "link",
     name: "Anyone with the link",
@@ -151,7 +147,7 @@ export function SharePopover({
             >
               <span className="share-option-text">
                 <span>{name}</span>
-                <span className="hint">{description}</span>
+                {description ? <span className="hint">{description}</span> : null}
               </span>
               {audience === current ? <TickIcon /> : null}
             </button>
