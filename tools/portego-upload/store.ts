@@ -59,10 +59,10 @@ export function parseStore(text: string | null): Store {
 
 /**
  * PORTEGO_ORIGIN wins, so a project can point at another deployment without
- * changing the default that every other project uses. A company's build reads
- * Portego's default only when it has neither its own nor a built-in one: that
- * default can name another company's deployment, and older versions kept the
- * build's own default there.
+ * changing the default that every other project uses. A company's build never
+ * reads Portego's default, which can name another company's deployment. Older
+ * versions kept the build's own default there, and also drop `defaultOrigins`
+ * when they write the file.
  */
 export function resolveOrigin(sources: {
   env?: string;
@@ -74,8 +74,7 @@ export function resolveOrigin(sources: {
     sources.env ||
     sources.argument ||
     ownDefault(sources.store, sources.brand) ||
-    sources.brand.origin ||
-    sources.store.defaultOrigin;
+    sources.brand.origin;
   return origin ? normalizeOrigin(origin) : undefined;
 }
 

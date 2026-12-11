@@ -43,9 +43,10 @@ describe("choosing the deployment", () => {
     expect(resolveOrigin({ store: own, brand: portego })).toBe("https://main.example");
   });
 
-  // Older versions stored a company build's `auth <origin>` as Portego's default.
-  test("a company's build with no deployment built in falls back to Portego's default", () => {
-    expect(resolveOrigin({ store, brand: globex })).toBe("https://main.example");
+  // An older build that rewrites the file drops `defaultOrigins`, and Portego's
+  // default can name another company's deployment: asking for setup is safer.
+  test("a company's build with no default of its own and none built in has no answer", () => {
+    expect(resolveOrigin({ store, brand: globex })).toBeUndefined();
   });
 });
 

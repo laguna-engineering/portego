@@ -83,7 +83,9 @@ existing files, and artifacts keep working:
   directories `.portego/artifact-style/` and `~/.config/portego/artifact-style/`.
   Credentials are stored per deployment and default deployments per tool, so a
   renamed tool and `portego-upload` can share the file. A tool built from 0.9.0
-  or earlier drops the renamed tools' defaults when it writes the file.
+  or earlier drops the renamed tools' defaults when it writes the file. A
+  renamed tool then uses its `--origin`, or asks for `auth <origin>` when it has
+  none.
 - The page API an artifact uses: `window.portego` and the `portego:` events.
 - The `data-portego-style` and `data-portego-content` markers in drafts, and the
   style id in `"extends": "portego"`.
@@ -96,5 +98,5 @@ version follows this repository's `tools/portego-upload/package.json`.
 
 A tool built from 0.9.0 or earlier stored the deployment a person chose with
 `auth <origin>` or `service-key enroll <origin>` where every tool reads it. A
-tool built with `--origin` from a later release does not read it, so a person
-who chose another deployment that way runs the command again after the update.
+renamed tool from a later release does not read it, so a person who chose a
+deployment that way runs the command again after the update.
