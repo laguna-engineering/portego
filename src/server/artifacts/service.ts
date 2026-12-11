@@ -1220,9 +1220,7 @@ export function createArtifactService(options: {
     comments(id, viewer) {
       const { reader } = open(id, viewer);
       const comments = commentStore.list(id);
-      return reader.guest
-        ? comments.map((comment) => ({ ...comment, author: { ...comment.author, email: null } }))
-        : comments;
+      return reader.guest ? comments.map(withoutEmail) : comments;
     },
 
     addComment(id, input) {
@@ -1304,7 +1302,8 @@ export function createArtifactService(options: {
 
     // A reaction never touches the thread's solved state and never subscribes the actor.
     reactToComment(id, commentId, { emoji, reacted, actorId }) {
-      visible(id, { userId: actorId });
+      const { reader } = open(id, { userId: actorId });
+      const forReader = (comment: Comment) => (reader.guest ? withoutEmail(comment) : comment);
       const comment = commentStore.get(commentId);
       if (!comment || comment.artifactId !== id) {
         throw new ServiceError("NOT_FOUND", "No such comment.");
@@ -1312,11 +1311,13 @@ export function createArtifactService(options: {
       if (!isReactionEmoji(emoji)) {
         throw new ServiceError("INVALID_INPUT", "React with one emoji.");
       }
-      if (!commentStore.react({ commentId, authorId: actorId, emoji, reacted })) return comment;
+      if (!commentStore.react({ commentId, authorId: actorId, emoji, reacted })) {
+        return forReader(comment);
+      }
       publish({ type: "comment.changed", artifactId: id });
       const updated = commentStore.get(commentId);
       if (!updated) throw new ServiceError("NOT_FOUND", "No such comment.");
-      return updated;
+      return forReader(updated);
     },
 
     entries(id, viewer) {
@@ -1395,6 +1396,11 @@ function requireCreator(artifact: Artifact, actorId: string) {
   if (artifact.createdBy !== actorId) {
     throw new ServiceError("FORBIDDEN", "Only the artifact's creator can change its visibility.");
   }
+}
+
+/** A comment as a guest reads it: a guest sees nobody's email address. */
+function withoutEmail(comment: Comment): Comment {
+  return { ...comment, author: { ...comment.author, email: null } };
 }
 
 /** The version, which has to belong to the artifact it was asked for under. */
