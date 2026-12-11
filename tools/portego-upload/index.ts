@@ -31,6 +31,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -380,41 +381,110 @@ async function saveServiceToken(options: { makeDefault: boolean }): Promise<stri
   return token.accessToken;
 }
 
+function fresh(token: Token): boolean {
+  return token.expiresAt - REFRESH_SKEW_SECONDS > Math.floor(Date.now() / 1000);
+}
+
+/**
+ * The refresh in progress for each origin. The server rotates the refresh
+ * token on use, so a second request with the same token gets invalid_grant.
+ */
+const refreshes = new Map<string, Promise<string>>();
+/** The refresh token that got invalid_grant for each origin, which is never sent again. */
+const refused = new Map<string, string>();
+
+function refreshFailed(body: string): UploadError {
+  const said = body.length > 500 ? `${body.slice(0, 500)}...` : body;
+  return new UploadError(
+    `Refreshing the token failed. Call sign_in, or run: ${SELF} auth. The server said: ${said}`,
+  );
+}
+
 /** A valid access token, refreshed if the stored one is spent. */
 async function accessToken(): Promise<string> {
   const key = await serviceKey();
   if (key) return serviceAccessToken(key);
 
+  const { origin } = deployment();
   const stored = loadToken();
   if (!stored) {
-    throw new UploadError(
-      `Not signed in to ${deployment().origin}. Call sign_in, or run: ${SELF} auth`,
-    );
+    throw new UploadError(`Not signed in to ${origin}. Call sign_in, or run: ${SELF} auth`);
   }
-  if (stored.expiresAt - REFRESH_SKEW_SECONDS > Math.floor(Date.now() / 1000)) {
-    return stored.accessToken;
-  }
-  if (!stored.refreshToken) {
-    throw new UploadError(
-      `The token for ${deployment().origin} expired and no refresh token was stored. Call sign_in, or run: ${SELF} auth`,
-    );
+  if (fresh(stored)) return stored.accessToken;
+  if (stored.refreshToken && stored.refreshToken === refused.get(origin)) {
+    throw refreshFailed("invalid_grant for the stored refresh token");
   }
 
-  const response = await tokenRequest({
-    grant_type: "refresh_token",
-    refresh_token: stored.refreshToken,
-    client_id: deployment().clientId,
-    resource: deployment().resource,
-  });
-  const payload = (await response.json()) as Record<string, unknown>;
-  if (!response.ok) {
-    throw new UploadError(
-      `Refreshing the token failed. Call sign_in, or run: ${SELF} auth. The server said: ${JSON.stringify(payload)}`,
-    );
+  // No await between reading the file and joining or starting the refresh, so
+  // a caller cannot send a token that a refresh which just ended has rotated.
+  let refresh = refreshes.get(origin);
+  if (!refresh) {
+    refresh = refreshToken(stored).finally(() => refreshes.delete(origin));
+    refreshes.set(origin, refresh);
   }
-  const refreshed = toToken(payload, stored.refreshToken);
-  await saveToken(refreshed, { makeDefault: false });
-  return refreshed.accessToken;
+  return refresh;
+}
+
+/** Further refreshes after invalid_grant, each with a newer stored token. */
+const REFRESH_RETRIES = 2;
+
+async function refreshToken(stored: Token): Promise<string> {
+  let token = stored;
+  for (let retry = 0; ; retry++) {
+    const sent = token.refreshToken;
+    if (!sent) {
+      throw new UploadError(
+        `The token for ${deployment().origin} expired and no refresh token was stored. Call sign_in, or run: ${SELF} auth`,
+      );
+    }
+    const response = await tokenRequest({
+      grant_type: "refresh_token",
+      refresh_token: sent,
+      client_id: deployment().clientId,
+      resource: deployment().resource,
+    });
+    const body = await response.text();
+    if (response.ok) {
+      const refreshed = toToken(parseJson(body), sent);
+      await saveToken(refreshed, { makeDefault: false });
+      return refreshed.accessToken;
+    }
+    if (parseJson(body, {}).error !== "invalid_grant") throw refreshFailed(body);
+    refused.set(deployment().origin, sent);
+    const newer = retry < REFRESH_RETRIES ? await newerToken(sent) : null;
+    if (!newer) throw refreshFailed(body);
+    if (fresh(newer)) return newer.accessToken;
+    token = newer;
+  }
+}
+
+function parseJson(text: string, fallback?: Record<string, unknown>): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === "object") return value as Record<string, unknown>;
+  } catch {}
+  if (fallback) return fallback;
+  throw new UploadError(`The token response was not a JSON object: ${text}`);
+}
+
+const REREAD_ATTEMPTS = 5;
+const REREAD_INTERVAL_MS = 200;
+
+/**
+ * The token that another process stored after it used the refresh token that
+ * failed here. It can get its answer at the same time as this process, so the
+ * file is read a few times before giving up. Never returns a token with the
+ * failed refresh token: after the server's reuse interval, sending it again
+ * revokes every refresh token of this client and user.
+ */
+async function newerToken(failed: string): Promise<Token | null> {
+  for (let attempt = 1; ; attempt++) {
+    const stored = loadToken();
+    if (!stored) return null;
+    if (stored.refreshToken !== failed) return stored;
+    if (attempt === REREAD_ATTEMPTS) return null;
+    await sleep(REREAD_INTERVAL_MS);
+  }
 }
 
 // --------------------------------------------------------------------------
