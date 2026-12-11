@@ -582,6 +582,29 @@ export const migrations: readonly Migration[] = [
       create index commentReactions_created_at on commentReactions (createdAt);
     `,
   },
+  {
+    // A comment is read once it appeared on screen in the comments panel. A
+    // reader's own comments have no row: they are always read.
+    //
+    // The backfill counts comments from before the reader's last visit as
+    // read, which is what the folder view showed until now.
+    id: "030-comment-reads",
+    sql: `
+      create table commentReads (
+        userId text not null references "user" ("id") on delete cascade,
+        commentId text not null references artifactComments (id) on delete cascade,
+        readAt integer not null,
+        primary key (userId, commentId)
+      );
+      insert into commentReads (userId, commentId, readAt)
+      select artifactReads.userId, artifactComments.id, artifactReads.seenAt
+      from artifactComments join artifactReads
+        on artifactReads.artifactId = artifactComments.artifactId
+      where artifactReads.seenAt is not null
+        and artifactComments.createdAt <= artifactReads.seenAt
+        and artifactComments.authorId != artifactReads.userId;
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

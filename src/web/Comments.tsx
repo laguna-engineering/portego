@@ -6,6 +6,7 @@ import {
   type CommentAnchor,
   deleteComment,
   fetchComments,
+  markCommentsRead,
   setCommentSolved,
   setReaction,
 } from "./api.ts";
@@ -29,8 +30,13 @@ export type CommentsProps = {
   focusedId?: string | null;
   /** False when the container already renders its own "Comments" heading. */
   heading?: boolean;
-  /** Reports the current list whenever it changes, e.g. to drive highlights. */
-  onComments?: (comments: Comment[]) => void;
+  /**
+   * Reports the current list whenever it changes, e.g. to drive highlights,
+   * with the ids the reader has read. Their own comments are not listed.
+   */
+  onComments?: (comments: Comment[], readIds: ReadonlySet<string>) => void;
+  /** True while the comments are on screen. Comments are marked read only then. */
+  open?: boolean;
   /** The version a new root comment is written on. Omitted writes to the current version. */
   versionId?: string | null;
   /** The version being viewed, to badge a comment written on any other version. */
@@ -40,6 +46,13 @@ export type CommentsProps = {
 };
 
 const QUOTE_PREVIEW_LIMIT = 120;
+/**
+ * A comment counts as read when this share of it is on screen, or, for a
+ * comment too tall for that, when it fills this share of the window's height.
+ */
+const READ_RATIO = 0.5;
+/** Steps up to READ_RATIO, so a tall comment is reported while it scrolls. */
+const READ_THRESHOLDS = Array.from({ length: 11 }, (_, step) => (step * READ_RATIO) / 10);
 
 /** Shortens a quote for display, the way a preview snippet works. */
 function truncate(text: string, limit: number): string {
@@ -137,8 +150,11 @@ export function Comments({
   versionId = null,
   viewedVersionNumber = null,
   onShowSolvedChange,
+  open = true,
 }: CommentsProps) {
   const [comments, setComments] = useState<Comment[] | null>(null);
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
+  const list = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -157,7 +173,10 @@ export function Comments({
 
   const load = useCallback(async () => {
     try {
-      setComments(await fetchComments(artifactId));
+      const loaded = await fetchComments(artifactId);
+      setComments(loaded.comments);
+      // A mark-read request may still be on its way, so marks made here stay.
+      setReadIds((current) => new Set([...current, ...loaded.readIds]));
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : "Could not read the comments.");
     }
@@ -170,8 +189,8 @@ export function Comments({
   // The panel needs every anchored comment's location to highlight it in the
   // artifact, so the parent hears about the list whenever it changes.
   useEffect(() => {
-    if (comments) onComments?.(comments);
-  }, [comments, onComments]);
+    if (comments) onComments?.(comments, readIds);
+  }, [comments, readIds, onComments]);
 
   useEffect(() => {
     onShowSolvedChange?.(showSolved);
@@ -186,6 +205,49 @@ export function Comments({
   const threads = useMemo(() => threadComments(comments ?? []), [comments]);
   const solvedCount = threads.filter(({ root }) => root.solved).length;
   const openCount = threads.length - solvedCount;
+
+  // Comments in solved threads are not counted as unread, so only open threads are watched.
+  const unreadIds = useMemo(
+    () =>
+      new Set(
+        threads
+          .filter(({ root }) => !root.solved)
+          .flatMap(({ root, replies }) => [root, ...replies])
+          .filter((comment) => comment.author.id !== currentUserId && !readIds.has(comment.id))
+          .map((comment) => comment.id),
+      ),
+    [threads, readIds, currentUserId],
+  );
+  const unreadKey = [...unreadIds].join(" ");
+
+  useEffect(() => {
+    if (!open || unreadKey === "" || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const seen = entries.flatMap((entry) => {
+          const id = (entry.target as HTMLElement).dataset.unreadComment;
+          const read =
+            entry.intersectionRatio >= READ_RATIO ||
+            entry.intersectionRect.height >= window.innerHeight * READ_RATIO;
+          return id && entry.isIntersecting && read ? [id] : [];
+        });
+        if (seen.length === 0) return;
+        setReadIds((current) => new Set([...current, ...seen]));
+        // On failure the comment stays read on this page only: after a page
+        // reload it is unread, and is marked again when it appears on screen.
+        markCommentsRead(artifactId, seen).catch(() => {});
+      },
+      { threshold: READ_THRESHOLDS },
+    );
+    for (const element of list.current?.querySelectorAll("[data-unread-comment]") ?? []) {
+      observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [open, unreadKey, artifactId]);
+
+  /** Marks the element that has to appear on screen for the comment to count as read. */
+  const unreadMark = (comment: Comment) =>
+    unreadIds.has(comment.id) ? { "data-unread-comment": comment.id } : {};
 
   // A reply has no spot of its own to scroll or highlight: its thread's root
   // stands in for it.
@@ -425,7 +487,7 @@ export function Comments({
     return (
       <ul className="comment-replies">
         {replies.map((reply) => (
-          <li key={reply.id} className="comment reply">
+          <li key={reply.id} className="comment reply" {...unreadMark(reply)}>
             {meta(reply)}
             <p className="comment-body">
               <CommentText text={reply.body} />
@@ -472,7 +534,7 @@ export function Comments({
         </button>
         {quote(root)}
         {meta(root)}
-        <p className="comment-body">
+        <p className="comment-body" {...unreadMark(root)}>
           <CommentText text={root.body} />
         </p>
         {reactions(root)}
@@ -562,7 +624,7 @@ export function Comments({
   const shown = threads.filter(({ root }) => !root.solved || showSolved || root.id === replyingTo);
 
   return (
-    <section className="comments">
+    <section className="comments" ref={list}>
       {heading ? <h2>Comments</h2> : null}
 
       {comments === null ? <p className="hint">Loading comments...</p> : null}

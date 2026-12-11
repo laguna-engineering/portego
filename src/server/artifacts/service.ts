@@ -184,6 +184,8 @@ const SEARCH_TEXT_VERSION = `${CONVERTER_VERSION}.${TEXT_VERSION}`;
 export const COMMENT_MAX_LENGTH = 4000;
 export const ANCHOR_QUOTE_MAX_LENGTH = 500;
 export const ANCHOR_CONTEXT_MAX_LENGTH = 100;
+/** The most comment ids one mark-read request may carry. */
+export const COMMENT_READ_BATCH = 500;
 
 /** The JSON text of one entry's value. */
 export const ENTRY_VALUE_MAX_BYTES = 4000;
@@ -343,6 +345,10 @@ export type ArtifactService = {
     options?: { inApp?: boolean },
   ) => ArtifactSummary;
   comments: (id: string, viewer: Viewer) => Comment[];
+  /** The comments the viewer read in the comments panel. Their own comments are not listed. */
+  readCommentIds: (id: string, viewer: Viewer) => string[];
+  /** Records that these comments appeared on the reader's screen. */
+  markCommentsRead: (id: string, userId: string, commentIds: string[]) => void;
   addComment: (
     id: string,
     input: {
@@ -1223,6 +1229,22 @@ export function createArtifactService(options: {
       return reader.guest ? comments.map(withoutEmail) : comments;
     },
 
+    readCommentIds(id, viewer) {
+      visible(id, viewer);
+      return viewer.userId === null ? [] : commentStore.readIds(viewer.userId, id);
+    },
+
+    markCommentsRead(id, userId, commentIds) {
+      visible(id, { userId });
+      if (commentIds.length > COMMENT_READ_BATCH) {
+        throw new ServiceError(
+          "INVALID_INPUT",
+          `Mark at most ${COMMENT_READ_BATCH} comments read at once.`,
+        );
+      }
+      commentStore.markRead(userId, id, commentIds);
+    },
+
     addComment(id, input) {
       const artifact = visible(id, { userId: input.authorId });
       const body = input.body.trim();
@@ -1286,7 +1308,7 @@ export function createArtifactService(options: {
 
     // Like an artifact's status, anyone who can comment can solve or reopen a thread.
     setCommentSolved(id, commentId, solved, actorId, options) {
-      visible(id, { userId: actorId });
+      const { reader } = open(id, { userId: actorId });
       const comment = commentStore.get(commentId);
       if (!comment || comment.artifactId !== id) {
         throw new ServiceError("NOT_FOUND", "No such comment.");
@@ -1297,7 +1319,7 @@ export function createArtifactService(options: {
       const updated = commentStore.setSolved(commentId, solved, actorId, options);
       if (!updated) throw new ServiceError("NOT_FOUND", "No such comment.");
       publish({ type: "comment.changed", artifactId: id });
-      return updated;
+      return reader.guest ? withoutEmail(updated) : updated;
     },
 
     // A reaction never touches the thread's solved state and never subscribes the actor.

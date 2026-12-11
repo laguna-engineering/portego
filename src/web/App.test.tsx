@@ -42,6 +42,7 @@ function signedIn(path: string) {
   if (path.endsWith("/preview")) return { body: { url: "http://127.0.0.1:5173/preview/token" } };
   if (path.endsWith("/versions")) return { body: { versions: [] } };
   if (path.endsWith("/entries")) return { body: { entries: [], schema: null } };
+  if (path.endsWith("/comments")) return { body: { comments: [], readIds: [] } };
   if (path.startsWith("/api/artifacts/search")) {
     return { body: { total: 0, artifacts: [], content: [], comments: [], tags: [], folders: [] } };
   }
@@ -244,6 +245,7 @@ describe("artifact", () => {
       path === "/api/artifacts/artifact-1/comments"
         ? {
             body: {
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",

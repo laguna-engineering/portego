@@ -64,6 +64,10 @@ export type CommentStore = {
     emoji: string;
     reacted: boolean;
   }) => boolean;
+  /** The artifact's comments that this reader saw in the comments panel. Their own are not listed. */
+  readIds: (userId: string, artifactId: string) => string[];
+  /** Records comments as read. Ids of comments on another artifact are ignored. */
+  markRead: (userId: string, artifactId: string, ids: string[]) => void;
 };
 
 type Row = {
@@ -280,6 +284,28 @@ export function createCommentStore(options: { database: Database }): CommentStor
             )
             .run(commentId, authorId, emoji);
       return result.changes > 0;
+    },
+
+    readIds(userId, artifactId) {
+      const rows = database
+        .query(
+          `select commentReads.commentId as id from commentReads
+             join artifactComments on artifactComments.id = commentReads.commentId
+           where commentReads.userId = ? and artifactComments.artifactId = ?`,
+        )
+        .all(userId, artifactId) as { id: string }[];
+      return rows.map((row) => row.id);
+    },
+
+    markRead(userId, artifactId, ids) {
+      if (ids.length === 0) return;
+      database
+        .query(
+          `insert or ignore into commentReads (userId, commentId, readAt)
+           select ?, id, ? from artifactComments
+           where artifactId = ? and id in (${ids.map(() => "?").join(", ")})`,
+        )
+        .run(userId, Date.now(), artifactId, ...ids);
     },
   };
 }

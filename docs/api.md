@@ -63,6 +63,7 @@ A guest gets `null` for every `email` field. The rules are in
 | `DELETE` | `/api/tags/:id` | Delete a tag and preserve artifacts |
 | `GET` | `/api/artifacts/:id/comments` | The comment thread, across every version |
 | `POST` | `/api/artifacts/:id/comments` | Add a comment, optionally anchored to a passage of text, on a version, or replying to a root comment |
+| `POST` | `/api/artifacts/:id/comments/read` | Mark comments read, by id |
 | `PATCH` | `/api/artifacts/:id/comments/:commentId` | Mark a thread solved or reopen it, by its root comment |
 | `DELETE` | `/api/artifacts/:id/comments/:commentId` | Remove your own comment |
 | `PUT` | `/api/artifacts/:id/comments/:commentId/reactions` | Add or remove your emoji reaction on a comment or a reply |
@@ -101,9 +102,10 @@ instead and offers the global listing as "All artifacts".
 Each listed artifact also says what the caller has seen of it. `seenVersion` is
 the newest version they opened in the web app or uploaded themselves, or null
 if they have done neither. `commentCount` counts every comment, solved threads
-included. `newCommentCount` counts comments by others made after the caller's
-last visit to the artifact's page in the web app, or all of them if there was
-none. Reading an artifact through the API or MCP is not a visit.
+included. `newCommentCount` counts comments by others in open threads that the
+caller has not read. The web app marks a comment read when it appears on screen
+in the comments panel. Reading comments through the API or MCP does not mark
+them read.
 
 `GET /api/folders` returns `folders` and `rootArtifactCount`, the number of
 artifacts in no folder.
@@ -409,7 +411,13 @@ JSON body, defaulting to the artifact's current version. A version id that
 does not belong to the artifact is refused with `NOT_FOUND`. A reply
 (`parentId` set) is written on its parent's version; a `versionId` given on a
 reply is ignored. `GET /api/artifacts/:id/comments` returns every comment
-across every version, each carrying `versionId` and `versionNumber`.
+across every version, each carrying `versionId` and `versionNumber`, and
+`readIds`, the comments the caller has read. The caller's own comments are
+always read and are not listed.
+
+`POST /api/artifacts/:id/comments/read` takes `{ "ids": [...] }`, at most 500
+comment ids, and marks them read for the caller. Ids of comments on another
+artifact are ignored.
 
 Each comment carries `reactions`: one entry per emoji, in the order each was
 first used, with the people who reacted, oldest first:

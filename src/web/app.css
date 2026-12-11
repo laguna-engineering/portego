@@ -1440,6 +1440,12 @@ button.danger {
   box-sizing: border-box;
 }
 
+.count-badge.read {
+  background: transparent;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .menu-row .count-badge {
   margin-left: auto;
 }
@@ -1448,6 +1454,11 @@ button.danger {
   position: absolute;
   top: -0.45rem;
   right: -0.55rem;
+}
+
+/* The badge overlaps the button's corner, which would show through a clear outline. */
+.icon-button.icon-only .count-badge.read {
+  background: var(--page);
 }
 
 /* Library ----------------------------------------------------------------- */

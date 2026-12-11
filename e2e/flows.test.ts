@@ -271,6 +271,75 @@ describe("the whole flow in a browser", () => {
     await context.close();
   });
 
+  test("outlines the comments badge once every open comment has scrolled into view in the panel", async () => {
+    const id = await uploadArtifact(app, { title: "Many comments", html: SELF_CONTAINED_ARTIFACT });
+    const colleague = await app.server.auth.api.getSession({
+      headers: new Headers({
+        cookie: await app.server.signIn({
+          sub: "google-subject-colleague",
+          email: "colleague@acme.example",
+          email_verified: true,
+          name: "A Colleague",
+        }),
+      }),
+    });
+    const count = 15;
+    for (let index = 1; index <= count; index++) {
+      app.server.artifacts.addComment(id, {
+        authorId: colleague?.user.id ?? "",
+        // The last is as long as a comment may be, and far taller than the panel.
+        body:
+          index === count
+            ? `Point ${index}.\n\n${"A line of a long report.\n".repeat(150)}`
+            : `Point ${index}.\n\nIt needs some room on screen, so it takes a few lines.\n\nOne more.`,
+      });
+    }
+
+    const context = await app.signedIn();
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${app.server.origin}/a/${id}`);
+    const button = page.getByRole("button", { name: "Versions & comments" });
+    const badge = button.locator(".count-badge");
+    await badge.filter({ hasText: String(count) }).waitFor();
+    expect(await badge.getAttribute("class")).toBe("count-badge");
+
+    // Opening the panel reads only the comments that reach the screen.
+    await button.click();
+    await page.getByText("Point 1.").waitFor();
+    const readIds = async () =>
+      page.evaluate(async (artifactId) => {
+        const res = await fetch(`/api/artifacts/${artifactId}/comments`);
+        return ((await res.json()) as { readIds: string[] }).readIds.length;
+      }, id);
+    for (let attempt = 0; attempt < 50 && (await readIds()) === 0; attempt++) {
+      await page.waitForTimeout(50);
+    }
+    const firstScreen = await readIds();
+    expect(firstScreen).toBeGreaterThan(0);
+    expect(firstScreen).toBeLessThan(count);
+    expect(await badge.getAttribute("class")).toBe("count-badge");
+    expect(await button.getAttribute("aria-description")).toBe(
+      `${count} open comments, ${count - firstScreen} unread`,
+    );
+
+    // Jumping to the last comment would skip the ones in between, which stay unread.
+    for (let index = 1; index <= count; index++) {
+      await page.getByText(`Point ${index}.`).scrollIntoViewIfNeeded();
+    }
+    await page.locator("#comments-panel").evaluate((panel) => {
+      panel.scrollTop = panel.scrollHeight;
+    });
+    await button.locator(".count-badge.read").waitFor();
+    expect(await button.getAttribute("aria-description")).toBe(`${count} open comments, all read`);
+
+    await page.reload();
+    await button
+      .locator(".count-badge.read")
+      .filter({ hasText: String(count) })
+      .waitFor();
+  });
+
   test("marks an artifact solved and switches to markdown from the full-screen masthead", async () => {
     const id = await uploadArtifact(app, {
       title: "Full screen question",
