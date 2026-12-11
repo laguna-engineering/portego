@@ -853,6 +853,7 @@ describe("comments panel", () => {
               author: { id: "user-1", name: "A Person", email: "person@acme.example" },
               anchor: null,
               parentId: null,
+              reactions: [],
             },
           },
         };
@@ -932,6 +933,40 @@ describe("comments panel", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
   });
 
+  test("closes the reactions on Escape before the panel", async () => {
+    stubFetch((path) =>
+      path.endsWith("/comments")
+        ? {
+            body: {
+              comments: [
+                {
+                  id: "comment-1",
+                  body: "See this",
+                  createdAt: new Date().toISOString(),
+                  author: { id: "user-2", name: "Someone", email: "s@x.test" },
+                  anchor: null,
+                  parentId: null,
+                  reactions: [],
+                },
+              ],
+            },
+          }
+        : answer(path),
+    );
+    renderFull();
+    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    await userEvent.click(toggle);
+    await userEvent.click(await screen.findByRole("button", { name: "Add reaction" }));
+    await screen.findByRole("dialog", { name: "Reactions" });
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Reactions" })).toBeNull();
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+    await userEvent.keyboard("{Escape}");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
   test("reveals a comment's quote in the artifact when it is clicked", async () => {
     stubFetch((path) =>
       path.endsWith("/comments")
@@ -945,6 +980,7 @@ describe("comments panel", () => {
                   author: { id: "user-2", name: "Someone", email: "s@x.test" },
                   anchor: { quote: "the highlighted bit", prefix: "", suffix: "" },
                   parentId: null,
+                  reactions: [],
                 },
               ],
             },
@@ -974,6 +1010,7 @@ describe("comments panel", () => {
                   author: { id: "user-2", name: "Someone", email: "s@x.test" },
                   anchor: { quote: "the highlighted bit", prefix: "", suffix: "" },
                   parentId: null,
+                  reactions: [],
                 },
               ],
             },
@@ -1032,6 +1069,7 @@ describe("links to a comment", () => {
                   author: { id: "user-2", name: "Someone", email: "s@x.test" },
                   anchor: { quote: "the highlighted bit", prefix: "", suffix: "" },
                   parentId: null,
+                  reactions: [],
                   inApp: true,
                 },
               ],
@@ -1097,6 +1135,7 @@ describe("links to a comment", () => {
                   author: { id: "user-2", name: "Someone", email: "s@x.test" },
                   anchor: { quote: "the highlighted bit", prefix: "", suffix: "" },
                   parentId: null,
+                  reactions: [],
                   inApp: true,
                 },
               ],
@@ -1392,6 +1431,7 @@ describe("change notices", () => {
       versionNumber: 1,
       inApp: false,
       solved: null,
+      reactions: [],
       ...overrides,
     };
   }
@@ -1930,6 +1970,7 @@ describe("versions", () => {
                   author: { id: "user-2", name: "Someone", email: "s@x.test" },
                   anchor: { quote: "the highlighted bit", prefix: "", suffix: "" },
                   parentId: null,
+                  reactions: [],
                   versionId: "v1",
                   versionNumber: 1,
                 },
@@ -1966,6 +2007,7 @@ describe("versions", () => {
                   author: { id: "user-2", name: "Someone", email: "s@x.test" },
                   anchor: null,
                   parentId: null,
+                  reactions: [],
                   versionId: "v1",
                   versionNumber: 1,
                 },
@@ -2052,6 +2094,7 @@ describe("comment count", () => {
       versionNumber: 1,
       inApp: false,
       solved: null,
+      reactions: [],
       ...overrides,
     };
   }

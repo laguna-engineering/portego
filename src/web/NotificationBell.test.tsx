@@ -292,6 +292,39 @@ describe("list", () => {
     expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull();
   });
 
+  test("folds reactions to the reader's comment into one row that opens the comment", async () => {
+    stubServer({
+      items: [
+        item({
+          id: "reaction:comment-7",
+          kind: "comment.reacted",
+          commentId: "comment-7",
+          commentBody: "Can we add the date for each bet?",
+          emoji: ["👍", "🎉", "🙏", "👀"],
+          reactors: 3,
+          reason: { kind: "reaction" },
+        }),
+      ],
+      readAt: READ,
+    });
+    const opened: unknown[] = [];
+    renderBell((id, target) => opened.push([id, target]));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, unread" }));
+
+    expect(screen.getByText("“Can we add the date for each bet?”")).toBeDefined();
+    expect(screen.getByText("You wrote this comment")).toBeDefined();
+    // No watch level decides whether reactions arrive, so the row offers none.
+    expect(screen.queryByRole("button", { name: "Watch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop watching" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "B Person and 2 others reacted 👍 🎉 🙏 +1 to your comment on Plan",
+      }),
+    );
+    expect(opened).toEqual([["artifact-1", { commentId: "comment-7" }]]);
+  });
+
   test("opens the version a new-version entry is about", async () => {
     stubServer({
       items: [item({ id: "version-3", kind: "version.created", versionNumber: 3 })],

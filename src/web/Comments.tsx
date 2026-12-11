@@ -7,12 +7,15 @@ import {
   deleteComment,
   fetchComments,
   setCommentSolved,
+  setReaction,
 } from "./api.ts";
 import { CommentText } from "./CommentText.tsx";
 import { CheckIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { MemberLink } from "./Member.tsx";
+import { Reactions } from "./Reactions.tsx";
 import { RelativeTime } from "./RelativeTime.tsx";
+import { rememberReaction } from "./reaction-emoji.ts";
 
 export type CommentsProps = {
   artifactId: string;
@@ -257,6 +260,25 @@ export function Comments({
     }
   }
 
+  async function react(commentId: string, emoji: string, reacted: boolean) {
+    try {
+      upsert(await setReaction(artifactId, commentId, emoji, reacted));
+      if (reacted) rememberReaction(emoji);
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : "Could not change that reaction.");
+    }
+  }
+
+  function reactions(comment: Comment) {
+    return (
+      <Reactions
+        reactions={comment.reactions}
+        currentUserId={currentUserId}
+        onReact={(emoji, reacted) => void react(comment.id, emoji, reacted)}
+      />
+    );
+  }
+
   function toggleExpanded(rootId: string) {
     setExpanded((current) => {
       const next = new Set(current);
@@ -386,6 +408,7 @@ export function Comments({
             <p className="comment-body">
               <CommentText text={reply.body} />
             </p>
+            {reactions(reply)}
             {reply.author.id === currentUserId ? (
               confirmingDelete === reply.id ? (
                 deleteConfirmation(reply, [])
@@ -430,6 +453,7 @@ export function Comments({
         <p className="comment-body">
           <CommentText text={root.body} />
         </p>
+        {reactions(root)}
         {replyList(replies)}
         {replyingTo === root.id ? (
           replyForm(root)
@@ -471,12 +495,16 @@ export function Comments({
             <p className="comment-body">
               <CommentText text={root.body} />
             </p>
+            {reactions(root)}
             {replyList(replies)}
           </>
         ) : (
-          <p className="comment-body comment-summary">
-            {root.author.name}: {root.body}
-          </p>
+          <>
+            <p className="comment-body comment-summary">
+              {root.author.name}: {root.body}
+            </p>
+            {reactions(root)}
+          </>
         )}
         {replyingTo === root.id ? (
           replyForm(root)

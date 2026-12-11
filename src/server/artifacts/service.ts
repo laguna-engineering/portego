@@ -67,6 +67,7 @@ import {
   DEFAULT_MAX_IMAGES,
   type UploadedImage,
 } from "./images.ts";
+import { isReactionEmoji } from "./reactions.ts";
 
 /** 5 MiB. Documented in the README and in the MCP tool descriptions. */
 export const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -363,6 +364,12 @@ export type ArtifactService = {
     solved: boolean,
     actorId: string,
     options?: { inApp?: boolean },
+  ) => Comment;
+  /** Adds or removes the actor's emoji on a comment or a reply. */
+  reactToComment: (
+    id: string,
+    commentId: string,
+    input: { emoji: string; reacted: boolean; actorId: string },
   ) => Comment;
   /**
    * Every person's entries, and the schema the current version declares. An
@@ -1292,6 +1299,23 @@ export function createArtifactService(options: {
       const updated = commentStore.setSolved(commentId, solved, actorId, options);
       if (!updated) throw new ServiceError("NOT_FOUND", "No such comment.");
       publish({ type: "comment.changed", artifactId: id });
+      return updated;
+    },
+
+    // A reaction never touches the thread's solved state and never subscribes the actor.
+    reactToComment(id, commentId, { emoji, reacted, actorId }) {
+      visible(id, { userId: actorId });
+      const comment = commentStore.get(commentId);
+      if (!comment || comment.artifactId !== id) {
+        throw new ServiceError("NOT_FOUND", "No such comment.");
+      }
+      if (!isReactionEmoji(emoji)) {
+        throw new ServiceError("INVALID_INPUT", "React with one emoji.");
+      }
+      if (!commentStore.react({ commentId, authorId: actorId, emoji, reacted })) return comment;
+      publish({ type: "comment.changed", artifactId: id });
+      const updated = commentStore.get(commentId);
+      if (!updated) throw new ServiceError("NOT_FOUND", "No such comment.");
       return updated;
     },
 

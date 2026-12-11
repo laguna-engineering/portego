@@ -39,6 +39,10 @@ type Item = {
   reply?: boolean;
   change?: string;
   key?: string;
+  commentId?: string;
+  commentBody?: string;
+  emoji?: string[];
+  reactors?: number;
   reason: { kind: string; folder?: { id: string; name: string } } | null;
   seen: boolean;
 };
@@ -521,6 +525,104 @@ describe("following", () => {
     expect(
       (await send("PUT", `/api/activity/subscriptions/artifacts/${id}`, { level: "loud" })).status,
     ).toBe(400);
+  });
+});
+
+describe("reactions", () => {
+  async function react(artifactId: string, commentId: string, emoji: string, as: string) {
+    return send(
+      "PUT",
+      `/api/artifacts/${artifactId}/comments/${commentId}/reactions`,
+      { emoji, reacted: true },
+      as,
+    );
+  }
+
+  async function third(): Promise<string> {
+    return server.signIn({
+      ...WORKSPACE_USER,
+      sub: "google-subject-3",
+      email: "third@acme.example",
+      name: "C Person",
+    });
+  }
+
+  test("tells the comment's author in one item, naming who reacted last, whatever they follow", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Why this order?", undefined, reader);
+    await send("PUT", `/api/activity/subscriptions/artifacts/${id}`, { level: "none" }, reader);
+    const other = await third();
+    await react(id, root, "👍", cookie);
+    await react(id, root, "👍", other);
+    await react(id, root, "🎉", other);
+
+    const items = (await feed(reader, "following")).items;
+
+    expect(items.map((item) => [item.id, item.kind, item.actor.name, item.reason?.kind])).toEqual([
+      [`reaction:${root}`, "comment.reacted", "C Person", "reaction"],
+    ]);
+    expect(items[0]).toMatchObject({
+      commentId: root,
+      commentBody: "Why this order?",
+      emoji: ["🎉", "👍"],
+      reactors: 2,
+    });
+  });
+
+  test("reaches nobody but the comment's author, not even someone watching everything", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Why this order?");
+    await send("PUT", `/api/activity/subscriptions/artifacts/${id}`, { level: "all" }, reader);
+    await react(id, root, "👍", await third());
+
+    expect((await feed(reader, "following")).items.map(told)).toEqual([
+      "A Person comment.created root on Plan",
+      "A Person artifact.created on Plan",
+    ]);
+    expect((await feed(reader, "everyone")).items.map((item) => item.kind)).not.toContain(
+      "comment.reacted",
+    );
+  });
+
+  test("leaves out the author's own reactions", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Why this order?", undefined, reader);
+    await react(id, root, "👍", reader);
+
+    expect((await feed(reader)).items.map((item) => item.kind)).not.toContain("comment.reacted");
+  });
+
+  test("drops the item once every reaction is taken back", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Why this order?", undefined, reader);
+    await react(id, root, "👍", cookie);
+    await send(
+      "PUT",
+      `/api/artifacts/${id}/comments/${root}/reactions`,
+      { emoji: "👍", reacted: false },
+      cookie,
+    );
+
+    expect((await feed(reader)).items.map((item) => item.kind)).not.toContain("comment.reacted");
+  });
+
+  test("moves up and reads unread again when someone reacts after the author last looked", async () => {
+    const id = await upload("Plan");
+    const root = await comment(id, "Why this order?", undefined, reader);
+    await react(id, root, "👍", cookie);
+    const now = Date.now();
+    server.database.query("update commentReactions set createdAt = ?").run(now - 2000);
+    await send("POST", "/api/activity/read", {}, reader);
+    await comment(id, "Another thread", undefined, cookie);
+    server.database
+      .query("update artifactComments set createdAt = ? where body = ?")
+      .run(now - 1000, "Another thread");
+
+    await react(id, root, "🙏", await third());
+
+    const { items, readAt } = await feed(reader);
+    expect(items[0]?.id).toBe(`reaction:${root}`);
+    expect(Date.parse(items[0]?.createdAt ?? "")).toBeGreaterThan(Date.parse(readAt ?? ""));
   });
 });
 
