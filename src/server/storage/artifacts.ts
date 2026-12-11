@@ -192,7 +192,7 @@ export type ReadState = {
   seenVersion: number | null;
   /** Every comment, solved threads included. */
   commentCount: number;
-  /** Comments by others since their last visit. */
+  /** Comments by others in open threads that the viewer has not read in the comments panel. */
   newCommentCount: number;
 };
 
@@ -460,13 +460,18 @@ export function createArtifactStore(options: {
            (select count(*) from artifactComments
              where artifactComments.artifactId = artifacts.id) as commentCount,
            (select count(*) from artifactComments
+               join artifactComments root
+                 on root.id = coalesce(artifactComments.parentId, artifactComments.id)
              where artifactComments.artifactId = artifacts.id and artifactComments.authorId != ?
-               and artifactComments.createdAt > coalesce(artifactReads.seenAt, 0)) as newCommentCount
+               and root.solvedAt is null
+               and not exists (select 1 from commentReads
+                 where commentReads.commentId = artifactComments.id
+                   and commentReads.userId = ?)) as newCommentCount
          from artifacts left join artifactReads
            on artifactReads.artifactId = artifacts.id and artifactReads.userId = ?
          where artifacts.id in (${ids.map(() => "?").join(", ")})`,
       )
-      .all(viewerId, viewerId, ...ids) as (ReadState & { id: string })[];
+      .all(viewerId, viewerId, viewerId, ...ids) as (ReadState & { id: string })[];
     return new Map(rows.map(({ id, ...state }) => [id, state]));
   };
 

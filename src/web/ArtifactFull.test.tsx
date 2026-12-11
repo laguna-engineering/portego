@@ -40,7 +40,7 @@ function answer(path: string) {
     return { body: { subscription: { level: null, reason: null, inherited: null } } };
   }
   if (base.endsWith("/preview")) return { body: { url: "http://127.0.0.1:5173/preview/token" } };
-  if (base.endsWith("/comments")) return { body: { comments: [] } };
+  if (base.endsWith("/comments")) return { body: { readIds: [], comments: [] } };
   if (base.endsWith("/entries")) return { body: { entries: [], schema: null } };
   if (base.endsWith("/versions")) return { body: { versions: [version()] } };
   if (base.endsWith("/markdown")) {
@@ -937,6 +937,7 @@ describe("comments panel", () => {
       path.endsWith("/comments")
         ? {
             body: {
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",
@@ -966,6 +967,7 @@ describe("comments panel", () => {
       path.endsWith("/comments")
         ? {
             body: {
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",
@@ -1024,6 +1026,7 @@ describe("links to a comment", () => {
       path.endsWith("/comments")
         ? {
             body: {
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",
@@ -1089,6 +1092,7 @@ describe("links to a comment", () => {
         releaseComments = () =>
           resolve(
             json({
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",
@@ -1475,7 +1479,8 @@ describe("change notices", () => {
         return new Promise((resolve) => held.push(() => resolve(json({ comment: created }, 201))));
       }
       if (base.endsWith("/versions")) return Promise.resolve(json({ versions: lists.versions }));
-      if (base.endsWith("/comments")) return Promise.resolve(json({ comments: lists.comments }));
+      if (base.endsWith("/comments"))
+        return Promise.resolve(json({ readIds: [], comments: lists.comments }));
       if (base.endsWith("/artifact-1")) {
         return Promise.resolve(
           json({ artifact: artifact({ currentVersionId: lists.versions[0]?.id }) }),
@@ -1681,7 +1686,7 @@ describe("change notices", () => {
     expect(await screen.findByRole("button", { name: "Notifications" })).toBeDefined();
   });
 
-  test("records a visit on load and when a comment arrives, so the bell and the folder view clear", async () => {
+  test("records a visit on load and when a comment arrives, so the bell clears", async () => {
     const lists = { versions: [version()], comments: [comment()] };
     const marked: unknown[] = [];
     const json = (body: unknown) =>
@@ -1695,7 +1700,7 @@ describe("change notices", () => {
         return json({ versionNumber: 1 });
       }
       if (base.endsWith("/versions")) return json({ versions: lists.versions });
-      if (base.endsWith("/comments")) return json({ comments: lists.comments });
+      if (base.endsWith("/comments")) return json({ readIds: [], comments: lists.comments });
       return json(answer(path).body);
     });
     renderFull();
@@ -1970,6 +1975,7 @@ describe("versions", () => {
       path.endsWith("/comments")
         ? {
             body: {
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",
@@ -2006,6 +2012,7 @@ describe("versions", () => {
       path.endsWith("/comments")
         ? {
             body: {
+              readIds: [],
               comments: [
                 {
                   id: "comment-1",
@@ -2106,7 +2113,9 @@ describe("comment count", () => {
 
   function serveComments(comments: Comment[]) {
     stubFetch((path) =>
-      (path.split("?")[0] ?? path).endsWith("/comments") ? { body: { comments } } : answer(path),
+      (path.split("?")[0] ?? path).endsWith("/comments")
+        ? { body: { comments, readIds: [] } }
+        : answer(path),
     );
   }
 
@@ -2130,7 +2139,7 @@ describe("comment count", () => {
     await waitFor(() => expect(badge()).toBe("3"));
     expect(
       screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-description"),
-    ).toBe("3 open comments");
+    ).toBe("3 open comments, 3 unread");
   });
 
   test("caps the number at 99+", async () => {
@@ -2205,6 +2214,162 @@ describe("comment count", () => {
         { id: "open-1", quote: "still open", prefix: "", suffix: "" },
         { id: "solved-1", quote: "settled", prefix: "", suffix: "", solved: true },
       ],
+    });
+  });
+
+  describe("read state", () => {
+    /** Stands in for the browser's layout: a test says which comment scrolled into view. */
+    class ScrollObserver {
+      static all: ScrollObserver[] = [];
+      readonly targets = new Set<Element>();
+      constructor(readonly callback: IntersectionObserverCallback) {
+        ScrollObserver.all.push(this);
+      }
+      observe(target: Element) {
+        this.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.targets.delete(target);
+      }
+      disconnect() {
+        this.targets.clear();
+      }
+    }
+
+    async function scrollIntoView(commentId: string) {
+      await act(async () => {
+        for (const observer of ScrollObserver.all) {
+          const entries = [...observer.targets]
+            .filter((target) => (target as HTMLElement).dataset.unreadComment === commentId)
+            .map(
+              (target) =>
+                ({
+                  target,
+                  isIntersecting: true,
+                  intersectionRatio: 1,
+                }) as unknown as IntersectionObserverEntry,
+            );
+          if (entries.length > 0) {
+            observer.callback(entries, observer as unknown as IntersectionObserver);
+          }
+        }
+      });
+    }
+
+    const original = globalThis.IntersectionObserver;
+    beforeEach(() => {
+      ScrollObserver.all = [];
+      globalThis.IntersectionObserver = ScrollObserver as unknown as typeof IntersectionObserver;
+    });
+    afterEach(() => {
+      globalThis.IntersectionObserver = original;
+    });
+
+    /** Serves the thread, and records the ids each mark-read request sends. */
+    function serveThread(thread: { comments: Comment[]; readIds: string[] }) {
+      const marked: string[][] = [];
+      stubFetch((path, init) => {
+        const base = path.split("?")[0] ?? path;
+        if (base.endsWith("/comments/read")) {
+          marked.push((JSON.parse(String(init?.body)) as { ids: string[] }).ids);
+          return { body: {} };
+        }
+        if (base.endsWith("/comments")) return { body: thread };
+        return answer(path);
+      });
+      return marked;
+    }
+
+    function commentsButton() {
+      return screen.getByRole("button", { name: "Versions & comments" });
+    }
+
+    function outlined() {
+      return commentsButton().querySelector(".count-badge")?.classList.contains("read") ?? null;
+    }
+
+    test("outlines the badge once an unread comment appears on screen in the open panel", async () => {
+      const marked = serveThread({ comments: [note({ id: "open-1" })], readIds: [] });
+      renderFull();
+      await waitFor(() => expect(badge()).toBe("1"));
+      expect(outlined()).toBe(false);
+      expect(commentsButton().getAttribute("aria-description")).toBe("1 open comment, 1 unread");
+
+      await userEvent.click(commentsButton());
+      await scrollIntoView("open-1");
+
+      expect(outlined()).toBe(true);
+      expect(badge()).toBe("1");
+      expect(commentsButton().getAttribute("aria-description")).toBe("1 open comment, all read");
+      expect(marked).toEqual([["open-1"]]);
+    });
+
+    // Opening the panel is not reading: the comment has to reach the screen.
+    test("keeps the badge filled when the panel opens on comments the reader has not scrolled to", async () => {
+      const marked = serveThread({
+        comments: [note({ id: "open-1" }), note({ id: "open-2" })],
+        readIds: [],
+      });
+      renderFull();
+      await waitFor(() => expect(badge()).toBe("2"));
+
+      await userEvent.click(commentsButton());
+      await scrollIntoView("open-1");
+
+      expect(outlined()).toBe(false);
+      expect(commentsButton().getAttribute("aria-description")).toBe("2 open comments, 1 unread");
+      expect(marked).toEqual([["open-1"]]);
+    });
+
+    test("marks nothing read while the panel is closed", async () => {
+      const marked = serveThread({ comments: [note({ id: "open-1" })], readIds: [] });
+      renderFull();
+      await waitFor(() => expect(badge()).toBe("1"));
+
+      await scrollIntoView("open-1");
+
+      expect(outlined()).toBe(false);
+      expect(marked).toEqual([]);
+    });
+
+    test("counts the reader's own comments and the ones they read before as read", async () => {
+      serveThread({
+        comments: [
+          note({ id: "mine", author: { id: "user-1", name: "Me", email: null } }),
+          note({ id: "seen" }),
+        ],
+        readIds: ["seen"],
+      });
+      renderFull();
+
+      await waitFor(() => expect(badge()).toBe("2"));
+      expect(outlined()).toBe(true);
+    });
+
+    // Solved threads are hidden, so the reader could never read them there.
+    test("leaves an unread comment in a solved thread out of the read state", async () => {
+      serveThread({
+        comments: [note({ id: "seen" }), note({ id: "solved-1", solved: SOLVED })],
+        readIds: ["seen"],
+      });
+      renderFull();
+
+      await waitFor(() => expect(badge()).toBe("1"));
+      expect(outlined()).toBe(true);
+    });
+
+    test("fills the badge again when a reply arrives in a thread the reader read", async () => {
+      const thread = { comments: [note({ id: "open-1" })], readIds: ["open-1"] };
+      serveThread(thread);
+      renderFull();
+      await waitFor(() => expect(outlined()).toBe(true));
+
+      thread.comments = [...thread.comments, note({ id: "reply-1", parentId: "open-1" })];
+      await announce({ type: "comment.changed", artifactId: "artifact-1" });
+
+      await waitFor(() => expect(badge()).toBe("2"));
+      expect(outlined()).toBe(false);
+      expect(commentsButton().getAttribute("aria-description")).toBe("2 open comments, 1 unread");
     });
   });
 });

@@ -230,8 +230,21 @@ export function artifactRoutes(
   });
 
   routes.get("/:id/comments", (c) =>
-    c.json({ comments: service.comments(c.req.param("id"), viewer(c)) }),
+    c.json({
+      comments: service.comments(c.req.param("id"), viewer(c)),
+      readIds: service.readCommentIds(c.req.param("id"), viewer(c)),
+    }),
   );
+
+  routes.post("/:id/comments/read", async (c) => {
+    const body = await readJson(c);
+    const ids = body.ids;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
+      throw new ServiceError("INVALID_INPUT", "Send the comment ids as `ids`.");
+    }
+    service.markCommentsRead(c.req.param("id"), currentUser(c).id, ids);
+    return c.body(null, 204);
+  });
 
   routes.post("/:id/comments", async (c) => {
     const body = await readJson(c);
