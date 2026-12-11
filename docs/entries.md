@@ -44,10 +44,13 @@ the `portego:entries` event.
 
 `set` and `clear` are requests. The application makes one only while the
 reader's click is still active, and ignores it otherwise, so a page cannot
-record anything as whoever opens it without a click. It then shows the reader
-what was saved.
+record anything as whoever opens it without a click. It then tells the reader
+that a value was saved or removed, and the artifact's response list shows the
+key and value.
 The result reaches the page as the next `portego:entries` event; a refused
-write produces no event and shows the reader an error.
+write produces no event and shows the reader an error. When the key or value
+fails the server's checks, the reader sees only that the page could not save
+the change, and the server's reason goes to the browser console.
 
 A small poll:
 

@@ -610,10 +610,14 @@ describe("live updates", () => {
     const never = await card("Never");
     expect(within(never).getByText("not opened")).toBeDefined();
     expect(never.className).toContain("unread");
-    expect(within(await card("Behind")).getByText("v3 since your visit")).toBeDefined();
+    const behind = await card("Behind");
+    expect(within(behind).getByText("v3 since your visit")).toBeDefined();
+    // The unread mark already names the version, so a second v3 mark would repeat it.
+    expect(within(behind).queryByText("v3")).toBeNull();
     const current = await card("Current");
     expect(current.className).not.toContain("unread");
     expect(within(current).queryByText(/since your visit|not opened/)).toBeNull();
+    expect(within(current).getByText("v2")).toBeDefined();
   });
 
   test("shows the live mark in place of the unread mark", async () => {
