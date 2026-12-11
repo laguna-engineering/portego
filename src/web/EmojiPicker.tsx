@@ -56,7 +56,6 @@ export default function EmojiPicker({
     frequent.length > 0 ? "frequent" : (CATEGORIES[0]?.id ?? ""),
   );
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState<Emoji | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const searchId = useId();
@@ -129,17 +128,12 @@ export default function EmojiPicker({
               aria-label={capitalize(entry.name)}
               aria-pressed={selected.has(entry.emoji)}
               onClick={() => onPick(entry.emoji)}
-              onFocus={() => setActive(entry)}
-              onPointerEnter={() => setActive(entry)}
             >
               {entry.emoji}
             </button>
           ))}
         </div>
       )}
-      <p className="emoji-active" aria-hidden="true">
-        {active ? `${active.emoji} ${capitalize(active.name)}. Press Enter to react.` : " "}
-      </p>
     </div>
   );
 }

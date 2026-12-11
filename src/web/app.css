@@ -1195,13 +1195,19 @@ button.link {
 
 .reaction-option:hover,
 .emoji-grid button:hover {
-  border-color: var(--line);
+  border-color: var(--ink-muted);
+  background: var(--surface-sunken);
 }
 
 .reaction-option[aria-pressed="true"],
 .emoji-grid button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--page);
+}
+
+.reaction-option[aria-pressed="true"]:hover,
+.emoji-grid button[aria-pressed="true"]:hover {
+  background: var(--surface-sunken);
 }
 
 .reaction-more {
@@ -1211,13 +1217,6 @@ button.link {
   color: var(--ink-muted);
   font-size: 0.72rem;
   text-decoration: underline;
-}
-
-.reaction-option-name,
-.emoji-active {
-  margin: 0 0.25rem;
-  font-size: 0.72rem;
-  color: var(--ink-muted);
 }
 
 .reaction-who {

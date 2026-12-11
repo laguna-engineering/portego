@@ -13,10 +13,6 @@ type ReactionsProps = {
   onReact: (emoji: string, reacted: boolean) => void;
 };
 
-function quickName(emoji: string): string | undefined {
-  return QUICK_REACTIONS.find((quick) => quick.emoji === emoji)?.name;
-}
-
 /** "Maya Chen, Priya Raman and you". */
 function whoReacted(authors: Reaction["authors"], currentUserId: string): string {
   const names = authors
@@ -48,7 +44,6 @@ function moveFocus(event: React.KeyboardEvent<HTMLElement>) {
  */
 export function Reactions({ reactions, currentUserId, onReact }: ReactionsProps) {
   const [open, setOpen] = useState<"quick" | "all" | null>(null);
-  const [optionName, setOptionName] = useState<string | null>(null);
   const row = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
@@ -95,7 +90,6 @@ export function Reactions({ reactions, currentUserId, onReact }: ReactionsProps)
       {reactions.map((reaction, index) => {
         const reacted = mine.has(reaction.emoji);
         const count = reaction.authors.length;
-        const name = quickName(reaction.emoji);
         const tipId = `${tipPrefix}-${index}`;
         return (
           <Fragment key={reaction.emoji}>
@@ -115,7 +109,6 @@ export function Reactions({ reactions, currentUserId, onReact }: ReactionsProps)
               </span>
             </button>
             <span role="tooltip" id={tipId} className="reaction-tip">
-              {name ? `${name}: ` : ""}
               {whoReacted(reaction.authors, currentUserId)}
             </span>
           </Fragment>
@@ -148,33 +141,21 @@ export function Reactions({ reactions, currentUserId, onReact }: ReactionsProps)
                 aria-label="React with"
                 onKeyDown={moveFocus}
               >
-                {QUICK_REACTIONS.map(({ emoji, name }) => (
+                {QUICK_REACTIONS.map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
                     className="reaction-option"
                     aria-pressed={mine.has(emoji)}
-                    aria-label={`${name} ${emoji}`}
                     onClick={() => choose(emoji)}
-                    onFocus={() => setOptionName(name)}
-                    onPointerEnter={() => setOptionName(name)}
                   >
                     {emoji}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  className="reaction-more"
-                  onClick={() => setOpen("all")}
-                  onFocus={() => setOptionName("All emoji")}
-                  onPointerEnter={() => setOptionName("All emoji")}
-                >
+                <button type="button" className="reaction-more" onClick={() => setOpen("all")}>
                   More
                 </button>
               </div>
-              <p className="reaction-option-name" aria-hidden="true">
-                {optionName ?? " "}
-              </p>
               {reactions.length > 0 ? (
                 <div className="reaction-who">
                   {reactions.map((reaction) => (

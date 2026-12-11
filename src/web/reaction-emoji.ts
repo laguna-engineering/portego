@@ -1,12 +1,5 @@
 /** The quick row, in this order. No check mark: it would read as "Mark as solved". */
-export const QUICK_REACTIONS = [
-  { emoji: "👍", name: "Agree" },
-  { emoji: "🙏", name: "Thanks" },
-  { emoji: "🤔", name: "Question" },
-  { emoji: "⚠️", name: "Concern" },
-  { emoji: "🎉", name: "Celebrate" },
-  { emoji: "👀", name: "Seen" },
-] as const;
+export const QUICK_REACTIONS = ["👍", "🙏", "🤔", "⚠️", "🎉", "👀"] as const;
 
 const FREQUENT_KEY = "portego.frequent-reactions";
 const FREQUENT_LIMIT = 24;

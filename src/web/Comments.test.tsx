@@ -117,6 +117,38 @@ describe("writing", () => {
     expect(posted).toEqual(["First\nline", "Second"]);
   });
 
+  test("turns a typed :+1 or :-1 into a thumb, so a vote takes three keys", async () => {
+    stubFetch(() => ({ body: { comments: [] } }));
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    const draft = (await screen.findByLabelText("Add a comment")) as HTMLTextAreaElement;
+
+    await userEvent.type(draft, ":+1 ship it, :-1 on the copy");
+    expect(draft.value).toBe("👍 ship it, 👎 on the copy");
+
+    // The caret stays after the emoji, so typing goes on in place.
+    await userEvent.clear(draft);
+    await userEvent.type(draft, "a b");
+    await userEvent.type(draft, ":+1", { initialSelectionStart: 2, initialSelectionEnd: 2 });
+    await userEvent.keyboard("!");
+    expect(draft.value).toBe("a 👍!b");
+  });
+
+  test("leaves a shortcode joined to a word, pasted, or reached by deleting as written", async () => {
+    stubFetch(() => ({ body: { comments: [] } }));
+    render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
+    const draft = (await screen.findByLabelText("Add a comment")) as HTMLTextAreaElement;
+
+    await userEvent.type(draft, "3:+1 a:-1");
+    expect(draft.value).toBe("3:+1 a:-1");
+
+    await userEvent.clear(draft);
+    await userEvent.click(draft);
+    await userEvent.paste(":+12");
+    expect(draft.value).toBe(":+12");
+    await userEvent.keyboard("{Backspace}");
+    expect(draft.value).toBe(":+1");
+  });
+
   test("keeps the whole composer in view while the reader types", async () => {
     stubFetch(() => ({ body: { comments: [] } }));
     render(<Comments artifactId="artifact-1" currentUserId="user-1" />);
@@ -892,7 +924,7 @@ describe("reactions", () => {
     expect(mine.getAttribute("aria-pressed")).toBe("true");
     expect(theirs.getAttribute("aria-pressed")).toBe("false");
     expect(document.getElementById(mine.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "Agree: Maya Chen and you",
+      "Maya Chen and you",
     );
   });
 
@@ -929,7 +961,7 @@ describe("reactions", () => {
       "👀",
       "More",
     ]);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Agree 👍");
+    expect(document.activeElement?.textContent).toBe("👍");
   });
 
   test("reacts from the quick row, closes it, and gives focus back to the add button", async () => {
@@ -978,7 +1010,7 @@ describe("reactions", () => {
     const adds = screen.getAllByRole("button", { name: "Add reaction" });
     expect(adds).toHaveLength(3);
     await userEvent.click(at(adds, 2));
-    await userEvent.click(screen.getByRole("button", { name: "Thanks 🙏" }));
+    await userEvent.click(screen.getByRole("button", { name: "🙏" }));
 
     expect(sent).toEqual([{ id: "root-2", emoji: "🙏", reacted: true }]);
     expect(await screen.findByText(/Solved by Maya Chen/)).toBeDefined();
