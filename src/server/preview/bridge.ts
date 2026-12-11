@@ -49,8 +49,11 @@ export const BRIDGE_SCRIPT = `(() => {
   if (painted) {
     const style = document.createElement("style");
     style.textContent =
-      "::highlight(portego-comment){background-color:rgba(255,196,0,0.45)}" +
-      "::highlight(portego-comment-active){background-color:rgba(255,140,0,0.75)}" +
+      "::highlight(portego-comment){background-color:rgba(222,184,105,0.3)}" +
+      "::highlight(portego-comment-active){background-color:rgba(205,155,60,0.55)}" +
+      "@media (prefers-color-scheme:dark){" +
+      "::highlight(portego-comment){background-color:rgba(143,181,196,0.18)}" +
+      "::highlight(portego-comment-active){background-color:rgba(143,181,196,0.38)}}" +
       "::highlight(portego-comment-solved){background-color:rgba(128,128,128,0.2)}" +
       "::highlight(portego-find){background-color:rgba(47,109,99,0.25)}" +
       "::highlight(portego-find-active){background-color:rgba(47,109,99,0.6)}";
