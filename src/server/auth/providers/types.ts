@@ -11,9 +11,13 @@ import type { EnvSource } from "../../env.ts";
  * How a provider reaches Better Auth. A social provider is a built-in entry in
  * the `socialProviders` map; an OpenID Connect provider is one entry in the
  * generic OAuth plugin. Both are signed in through the same endpoint, so
- * nothing outside this module has to tell them apart.
+ * nothing outside this module has to tell them apart. A proxy provider has its
+ * own endpoint, because the identity arrives in request headers.
  */
-export type ProviderWiring = { kind: "social"; options: object } | { kind: "oidc"; config: object };
+export type ProviderWiring =
+  | { kind: "social"; options: object }
+  | { kind: "oidc"; config: object }
+  | { kind: "proxy"; options: object };
 
 export type ProviderDefinition = {
   /** Stable id. Also the Better Auth provider key and the callback URL segment. */

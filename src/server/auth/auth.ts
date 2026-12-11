@@ -11,6 +11,8 @@ import { createTeamStore } from "../storage/teams.ts";
 import { fetchClientMetadataResource } from "./client-metadata.ts";
 import { type AuthConfig, MCP_SCOPES, REFRESH_SCOPE } from "./config.ts";
 import { admits, type Identity } from "./policy.ts";
+import { proxySettingsOf } from "./providers/proxy.ts";
+import { proxySignIn } from "./proxy-sign-in.ts";
 
 const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 7;
 // Each refresh rotates the token and restarts this lifetime, so it measures inactivity.
@@ -63,6 +65,8 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
     provider.wiring.kind === "oidc" ? [provider.wiring.config as GenericOAuthConfig] : [],
   );
 
+  const proxy = proxySettingsOf(config.providers);
+
   const serviceAccounts = createServiceAccountStore(database);
   const teams = config.teams ? createTeamStore(database) : null;
 
@@ -111,6 +115,7 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
             requireRegisteredProviders(oidcProviders.map((provider) => provider.providerId)),
           ]
         : []),
+      ...(proxy ? [proxySignIn(proxy)] : []),
       // Signs the access tokens the MCP endpoint verifies, and publishes the
       // JWKS that verification reads.
       jwt(),

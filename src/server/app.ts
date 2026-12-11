@@ -23,6 +23,7 @@ import {
   requireSameOrigin,
   requireUser,
 } from "./auth/middleware.ts";
+import { proxySettingsOf } from "./auth/providers/proxy.ts";
 import { BRAND_STYLESHEET, type BrandingFile, matchesEtag, withBranding } from "./branding.ts";
 import type { EventBus } from "./events/bus.ts";
 import { eventRoutes } from "./events/routes.ts";
@@ -149,7 +150,14 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   // The sign-in page renders whatever the deployment enabled. No provider is
   // named in client code.
-  app.get("/api/auth-providers", (c) => c.json({ providers: publicProviders(options.authConfig) }));
+  app.get("/api/auth-providers", (c) =>
+    c.json({
+      providers: publicProviders(options.authConfig),
+      // Sign-out ends the proxy's session there too; without it, the next page
+      // load would sign the person straight back in.
+      signOutUrl: proxySettingsOf(options.authConfig.providers)?.signOutUrl ?? null,
+    }),
+  );
 
   // The client's first call: who is signed in, the limits it needs to check an
   // upload before sending it, and which optional features the deployment has.

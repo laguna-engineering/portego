@@ -258,6 +258,7 @@ describe("running beside another provider", () => {
           { id: "google", label: "Google" },
           { id: "oidc", label: "Example SSO" },
         ],
+        signOutUrl: null,
       });
     } finally {
       both.cleanup();

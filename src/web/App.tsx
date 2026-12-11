@@ -3,8 +3,10 @@ import { ArtifactFull } from "./ArtifactFull.tsx";
 import type { DisplayName, Provider } from "./api.ts";
 import {
   ApiError,
-  fetchProviders,
   fetchSession,
+  fetchSignInOptions,
+  PROXY_PROVIDER_ID,
+  proxySignInURL,
   type Session,
   signOut,
   startSignIn,
@@ -38,7 +40,57 @@ function refusalMessage(code: string | null): string | null {
   if (code === "NOT_ADMITTED" || code === "access_denied") {
     return "That account is not allowed to use this service.";
   }
+  if (code === "ACCOUNT_NOT_LINKED") {
+    return "An account with that address already signs in another way. Ask the people who run this service to connect it.";
+  }
   return "Sign-in did not complete. Please try again.";
+}
+
+const PROXY_ATTEMPT_KEY = "portego.proxy-sign-in";
+const PROXY_RETRY_MS = 60_000;
+
+/**
+ * Whether the browser went to the proxy sign-in moments ago. If it is back
+ * without a session, sending it again would loop, so the page shows the
+ * button instead. Without storage there is no way to tell, so it does the same.
+ */
+function recentProxyAttempt(): boolean {
+  try {
+    const at = Number(window.sessionStorage.getItem(PROXY_ATTEMPT_KEY) ?? "0");
+    return Date.now() - at < PROXY_RETRY_MS;
+  } catch {
+    return true;
+  }
+}
+
+function recordProxyAttempt(at: number | null): void {
+  try {
+    if (at === null) window.sessionStorage.removeItem(PROXY_ATTEMPT_KEY);
+    else window.sessionStorage.setItem(PROXY_ATTEMPT_KEY, String(at));
+  } catch {
+    // Without storage, recentProxyAttempt already holds the automatic sign-in back.
+  }
+}
+
+// In localStorage so the sign-out also holds after the proxy's sign-out URL
+// reloads the page, in other tabs, and after a browser restart.
+const SIGNED_OUT_KEY = "portego.signed-out";
+
+function signedOutEarlier(): boolean {
+  try {
+    return window.localStorage.getItem(SIGNED_OUT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function recordSignOut(signedOut: boolean): void {
+  try {
+    if (signedOut) window.localStorage.setItem(SIGNED_OUT_KEY, "1");
+    else window.localStorage.removeItem(SIGNED_OUT_KEY);
+  } catch {
+    // Without storage, recentProxyAttempt already holds the automatic sign-in back.
+  }
 }
 
 export function App() {
@@ -46,6 +98,11 @@ export function App() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Read before the effect below removes it from the URL.
+  const [arrivedWithError] = useState(() =>
+    new URLSearchParams(window.location.search).has("error"),
+  );
+  const [signedOut, setSignedOut] = useState(signedOutEarlier);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -64,10 +121,13 @@ export function App() {
     try {
       const session = await fetchSession();
       if (session) {
+        recordProxyAttempt(null);
+        recordSignOut(false);
         setState({ status: "signed-in", session });
         return;
       }
-      setState({ status: "signed-out", providers: await fetchProviders() });
+      const { providers } = await fetchSignInOptions();
+      setState({ status: "signed-out", providers });
     } catch (error) {
       setState({
         status: "error",
@@ -84,6 +144,28 @@ export function App() {
   // Without it, every move between the gallery and an artifact would close the
   // last listener's connection and open another. Signing out drops it.
   useLiveEvents(() => {}, state.status === "signed-in");
+
+  // Sign-in comes back to the page that was asked for. An artifact link sent
+  // to someone with no session lands on the artifact, and an interrupted MCP
+  // authorization resumes where it stopped. An unknown path has nothing to
+  // return to.
+  const returnTo =
+    route.name === "unknown" ? "/" : `${window.location.pathname}${window.location.search}`;
+
+  // When the proxy is the only way in, the person already signed in to it, so
+  // the sign-in page would be one click with no choice. With other providers
+  // beside it, after a refusal, or after signing out, the page stays.
+  const proxyOnly =
+    state.status === "signed-out" &&
+    state.providers.length === 1 &&
+    state.providers[0]?.id === PROXY_PROVIDER_ID;
+  const signInAutomatically =
+    proxyOnly && route.name !== "shared" && !arrivedWithError && !signedOut;
+  useEffect(() => {
+    if (!signInAutomatically || recentProxyAttempt()) return;
+    recordProxyAttempt(Date.now());
+    window.location.assign(proxySignInURL(returnTo));
+  }, [signInAutomatically, returnTo]);
 
   // The same page whether or not the reader is signed in: it shows only what the link opens.
   if (route.name === "shared") return <SharedArtifact token={route.token} />;
@@ -108,18 +190,14 @@ export function App() {
   }
 
   if (state.status === "signed-out") {
-    // Sign-in comes back to the page that was asked for. An artifact link sent
-    // to someone with no session lands on the artifact, and an interrupted MCP
-    // authorization resumes where it stopped. An unknown path has nothing to
-    // return to.
-    const returnTo =
-      route.name === "unknown" ? "/" : `${window.location.pathname}${window.location.search}`;
     return (
       <SignIn
         providers={state.providers}
         refusal={refusal}
         onChoose={async (id) => {
-          window.location.assign(await startSignIn(id, returnTo));
+          window.location.assign(
+            id === PROXY_PROVIDER_ID ? proxySignInURL(returnTo) : await startSignIn(id, returnTo),
+          );
         }}
       />
     );
@@ -133,6 +211,18 @@ export function App() {
 
   const handleSignOut = async () => {
     await signOut();
+    recordSignOut(true);
+    setSignedOut(true);
+    // A sign-in proxy would sign the person straight back in, so its own
+    // session has to end as well, where the deployment says how.
+    const signOutUrl = await fetchSignInOptions().then(
+      (options) => options.signOutUrl,
+      () => null,
+    );
+    if (signOutUrl) {
+      window.location.assign(signOutUrl);
+      return;
+    }
     await load();
     navigate("/");
   };
