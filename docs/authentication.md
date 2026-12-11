@@ -329,20 +329,24 @@ share.acme.example {
 
 	@proxySignIn path /api/auth/proxy/sign-in
 	handle @proxySignIn {
-		request_header -X-Portego-Proxy-Secret
-		request_header -X-Auth-Request-User
-		request_header -X-Auth-Request-Email
-		request_header -X-Auth-Request-Preferred-Username
-		forward_auth oauth2-proxy:4180 {
-			uri /oauth2/auth
-			copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Preferred-Username
-			@signedOut status 401
-			handle_response @signedOut {
-				redir * /oauth2/sign_in?rd={scheme}://{host}{uri}
+		# route keeps the order written here. Caddy would otherwise run
+		# request_header after forward_auth and delete the proxy's headers.
+		route {
+			request_header -X-Portego-Proxy-Secret
+			request_header -X-Auth-Request-User
+			request_header -X-Auth-Request-Email
+			request_header -X-Auth-Request-Preferred-Username
+			forward_auth oauth2-proxy:4180 {
+				uri /oauth2/auth
+				copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Preferred-Username
+				@signedOut status 401
+				handle_response @signedOut {
+					redir * /oauth2/sign_in?rd={scheme}://{hostport}{uri}
+				}
 			}
-		}
-		reverse_proxy app:3000 {
-			header_up X-Portego-Proxy-Secret {$PORTEGO_PROXY_SECRET}
+			reverse_proxy app:3000 {
+				header_up X-Portego-Proxy-Secret {$PORTEGO_PROXY_SECRET}
+			}
 		}
 	}
 
