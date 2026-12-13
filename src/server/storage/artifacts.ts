@@ -10,7 +10,7 @@ import {
 } from "./content.ts";
 import { JOIN_DISPLAY_NAME, USER_NAME } from "./names.ts";
 import { READABLE, readableBy } from "./readable.ts";
-import { matchingArtifactIds } from "./search.ts";
+import { matchingArtifactIds, ROOT_FOLDER_ID } from "./search.ts";
 import { follow } from "./subscriptions.ts";
 
 /**
@@ -160,8 +160,7 @@ export const DEFAULT_LIST_SORT: ListSort = "updated-desc";
 
 export type TagMatch = "all" | "any";
 
-/** The `folderId` filter value for artifacts filed in no folder. */
-export const ROOT_FOLDER_ID = "root";
+export { ROOT_FOLDER_ID };
 
 export type ListOptions = {
   limit?: number;
