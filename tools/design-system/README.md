@@ -3,7 +3,7 @@
 These scripts build the Portego design system that Claude uses for new designs on claude.ai. It is a "Design System" artifact, and every file in it comes from this repository:
 
 - `components/bundle.css` is `src/web/app.css`. Its theme variables move to the tokens, and its dark theme is keyed on `[data-theme="dark"]` instead of `prefers-color-scheme`.
-- `components/bundle.js` holds the app's own `Icons`, `Avatar`, `ArtifactCard`, `CommentText` and `RelativeTime`, plus the static recreations in `src/parts.tsx`.
+- `components/bundle.js` holds the app's own `Icons`, `Avatar`, `ArtifactCard`, `CommentText` and `RelativeTime`, plus the static recreations in `src/parts/`, one file per area of the app.
 - `tokens.json` is `docs/tokens.json`, with the colors read from `app.css`.
 - The fonts are the IBM Plex files from `@fontsource`.
 - The logos come from `src/web/public/branding/`, inlined so the bundle works on any origin.
@@ -37,6 +37,6 @@ The index stays out of this folder because it holds the artifact's asset ids.
 
 ## What to check by hand
 
-The static components in `src/parts.tsx` copy the app's markup, so they can fall behind it. After a UI change, compare each one with the source file its entry in `cards.ts` names, and look at the screenshots in `dist/design-system/check/`.
+The static components in `src/parts/` copy the app's markup, so they can fall behind it. After a UI change, compare each one with the source file its entry in `cards.ts` names, and look at the screenshots in `dist/design-system/check/`.
 
 Designs made earlier keep their own copy of the system. They pick up a new build only when someone asks Claude, in that design, to reinstall the design system.
