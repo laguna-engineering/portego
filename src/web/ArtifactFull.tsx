@@ -1,4 +1,12 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ArtifactDiff } from "./ArtifactDiff.tsx";
 import { ArtifactPreview } from "./ArtifactPreview.tsx";
 import { ArtifactText } from "./ArtifactText.tsx";
@@ -14,6 +22,8 @@ import {
   fetchArtifact,
   fetchVersions,
   markVersionsSeen,
+  type Subscription,
+  type SubscriptionLevel,
   setArtifactArchived,
   setArtifactStatus,
   setArtifactVisibility,
@@ -43,11 +53,12 @@ import {
   TextIcon,
   UnlockIcon,
 } from "./Icons.tsx";
-import { useLiveEvents } from "./live.ts";
+import { type LiveEvent, useLiveEvents } from "./live.ts";
 import { Masthead } from "./Masthead.tsx";
 import { MemberLink } from "./Member.tsx";
 import { FolderPicker, TagPicker } from "./Organize.tsx";
 import {
+  type BridgeCommand,
   type BridgeMessage,
   copyFromPreview,
   openFromPreview,
@@ -164,6 +175,496 @@ function HeaderControl({
   );
 }
 
+type Organizing = "tags" | "folder" | "watch" | "search" | "share";
+
+/** A header button that opens and closes one of the organizing popovers. */
+function popoverAction(
+  popover: Organizing,
+  organizing: Organizing | null,
+  setOrganizing: (next: Organizing | null) => void,
+  action: Pick<HeaderAction, "label" | "icon" | "dot" | "active">,
+): HeaderAction {
+  const open = organizing === popover;
+  return {
+    id: popover,
+    ...action,
+    pressed: open,
+    expanded: open,
+    onSelect: () => setOrganizing(open ? null : popover),
+  };
+}
+
+type ActionInputs = {
+  artifact: Artifact;
+  currentUserId: string;
+  privateArtifacts: boolean;
+  publicLinks: boolean;
+  copied: boolean;
+  changing: boolean;
+  view: "preview" | "text";
+  viewedVersion: ArtifactVersion | null;
+  viewedVersionId: string | null;
+  watching: SubscriptionLevel;
+  organizing: Organizing | null;
+  setOrganizing: (next: Organizing | null) => void;
+  onCopyLink: () => Promise<void>;
+  onChange: (action: () => Promise<Artifact>) => Promise<void>;
+  onView: (next: "preview" | "text") => void;
+};
+
+function sharingActions({
+  artifact,
+  currentUserId,
+  privateArtifacts,
+  publicLinks,
+  changing,
+  organizing,
+  setOrganizing,
+  onChange,
+}: ActionInputs): HeaderAction[] {
+  // A private artifact here is the reader's own.
+  if (publicLinks) {
+    return [
+      popoverAction("share", organizing, setOrganizing, {
+        label: "Share",
+        icon: <ShareIcon />,
+        active: artifact.publicLink,
+      }),
+    ];
+  }
+  if (!privateArtifacts || artifact.creator.id !== currentUserId) return [];
+  const isPrivate = artifact.visibility === "private";
+  return [
+    {
+      id: "visibility",
+      label: isPrivate ? "Share with everyone" : "Make private",
+      icon: isPrivate ? <UnlockIcon /> : <LockIcon />,
+      disabled: changing,
+      onSelect: () =>
+        void onChange(() => setArtifactVisibility(artifact.id, isPrivate ? "shared" : "private")),
+    },
+  ];
+}
+
+function headerActions(inputs: ActionInputs): HeaderAction[] {
+  const {
+    artifact,
+    copied,
+    changing,
+    view,
+    viewedVersion,
+    viewedVersionId,
+    watching,
+    organizing,
+    setOrganizing,
+    onCopyLink,
+    onChange,
+    onView,
+  } = inputs;
+  const solved = artifact.status === "solved";
+  const text = view === "text";
+  return [
+    {
+      id: "copy",
+      label: copied ? "Link copied" : "Copy link",
+      icon: <LinkIcon />,
+      onSelect: () => void onCopyLink(),
+      keepsMenuOpen: true,
+    },
+    {
+      id: "status",
+      label: solved ? "Reopen" : "Mark solved",
+      icon: solved ? <ReopenIcon /> : <CheckIcon />,
+      disabled: changing,
+      onSelect: () =>
+        void onChange(() => setArtifactStatus(artifact.id, solved ? "open" : "solved")),
+    },
+    {
+      id: "archive",
+      label: artifact.archivedAt ? "Restore" : "Archive",
+      icon: artifact.archivedAt ? <RestoreIcon /> : <ArchiveIcon />,
+      disabled: changing,
+      onSelect: () => void onChange(() => setArtifactArchived(artifact.id, !artifact.archivedAt)),
+    },
+    ...sharingActions(inputs),
+    {
+      id: "download",
+      label: "Download source",
+      icon: <DownloadIcon />,
+      download: {
+        href: sourceUrl(artifact.id, viewedVersionId),
+        filename: viewedVersion?.originalFilename ?? artifact.originalFilename,
+      },
+    },
+    {
+      id: "view",
+      label: text ? "View preview" : "View markdown",
+      icon: text ? <PreviewIcon /> : <TextIcon />,
+      pressed: text,
+      onSelect: () => onView(text ? "preview" : "text"),
+    },
+    popoverAction("tags", organizing, setOrganizing, {
+      label: "Tags",
+      icon: <TagIcon />,
+      dot: artifact.tags.length > 0,
+    }),
+    popoverAction("folder", organizing, setOrganizing, {
+      label: "Move to folder",
+      icon: <FolderIcon />,
+    }),
+    popoverAction("watch", organizing, setOrganizing, {
+      label: watchLabel(watching),
+      icon: <EyeIcon />,
+      active: watching !== "none",
+    }),
+  ];
+}
+
+function commentCount(open: number, unread: number): HeaderAction["count"] {
+  if (open === 0) return undefined;
+  return {
+    value: open,
+    description: `${open === 1 ? "1 open comment" : `${open} open comments`}, ${
+      unread === 0 ? "all read" : `${unread} unread`
+    }`,
+    read: unread === 0,
+  };
+}
+
+/** Whether a live event reloads the open artifact, and whether it counts as seen. */
+function liveEventEffect(event: LiveEvent, id: string): { reload: boolean; seen: boolean } {
+  const reload =
+    event.type === "reconnected" || (event.type === "artifact.changed" && event.id === id);
+  const seen =
+    reload ||
+    ((event.type === "comment.changed" || event.type === "entry.changed") &&
+      event.artifactId === id);
+  return { reload, seen };
+}
+
+type LiveSelection = { anchor: CommentAnchor; rect: SelectionRect };
+
+type BridgeHandlers = {
+  frame: HTMLIFrameElement | null;
+  /** What the frame needs once it has loaded, in the order to send it. */
+  initial: BridgeCommand[];
+  fromMarkdown: boolean;
+  panelOpen: boolean;
+  onReady: () => void;
+  onLive: (live: LiveSelection | null) => void;
+  onSelection: (anchor: CommentAnchor | null) => void;
+  onEntry: (key: string, change: { value: unknown } | null) => Promise<void>;
+  onFound: (found: FindResult) => void;
+  onFocus: (commentId: string) => void;
+};
+
+// The frame just loaded (or reloaded), so it knows nothing yet.
+function syncFrame(handlers: BridgeHandlers) {
+  handlers.onReady();
+  for (const command of handlers.initial) sendToPreview(handlers.frame, command);
+  if (handlers.fromMarkdown) sendToPreview(handlers.frame, { type: "code-copy" });
+}
+
+function showSelection(
+  message: Extract<BridgeMessage, { type: "selection" }>,
+  handlers: BridgeHandlers,
+) {
+  handlers.onLive(
+    message.anchor && message.rect ? { anchor: message.anchor, rect: message.rect } : null,
+  );
+  if (handlers.panelOpen) handlers.onSelection(message.anchor);
+}
+
+function handleBridgeMessage(message: BridgeMessage, handlers: BridgeHandlers) {
+  if (message.type === "ready") {
+    syncFrame(handlers);
+  } else if (message.type === "copy") {
+    if (handlers.fromMarkdown) copyFromPreview(handlers.frame, message.text);
+  } else if (message.type === "selection") {
+    showSelection(message, handlers);
+  } else if (message.type === "open") {
+    openFromPreview(message.url);
+  } else if (message.type === "hash") {
+    showFragment(message.hash);
+  } else if (message.type === "set" || message.type === "clear") {
+    if (!readerIsActing()) return;
+    void handlers.onEntry(message.key, message.type === "set" ? { value: message.value } : null);
+  } else if (message.type === "found") {
+    handlers.onFound({ count: message.count, index: message.index, more: message.more });
+  } else {
+    handlers.onFocus(message.id);
+  }
+}
+
+function ArtifactTitle({
+  artifact,
+  viewedVersion,
+  versionCount,
+  onOpenFolder,
+  onShowVersions,
+}: {
+  artifact: Artifact;
+  viewedVersion: ArtifactVersion | null;
+  versionCount: number;
+  onOpenFolder: (folderId: string) => void;
+  onShowVersions: () => void;
+}) {
+  return (
+    <div className="full-title">
+      <div className="full-name">
+        {artifact.folder ? (
+          <>
+            <button
+              type="button"
+              className="icon-button icon-only folder-link"
+              onClick={() => artifact.folder && onOpenFolder(artifact.folder.id)}
+            >
+              <FolderIcon size={20} />
+              <span>Open folder {artifact.folder.name}</span>
+            </button>
+            <ChevronRightIcon />
+          </>
+        ) : null}
+        <h1 title={artifact.title}>
+          {artifact.title}
+          {artifact.status === "solved" ? <span className="badge solved">solved</span> : null}
+          {artifact.archivedAt ? <span className="badge">archived</span> : null}
+          {artifact.visibility === "private" ? <span className="badge">private</span> : null}
+          {artifact.publicLink ? <span className="badge">public link</span> : null}
+        </h1>
+        {viewedVersion && versionCount > 1 ? (
+          <button
+            type="button"
+            className="version-pill"
+            aria-controls={COMMENTS_PANEL_ID}
+            aria-label={`Show versions, viewing version ${viewedVersion.number}`}
+            title="Show versions"
+            onClick={onShowVersions}
+          >
+            v{viewedVersion.number}
+          </button>
+        ) : null}
+      </div>
+      <p className="detail-meta">
+        <MemberLink id={artifact.creator.id}>{artifact.creator.name}</MemberLink> ·{" "}
+        <RelativeTime iso={artifact.createdAt} />
+        <span className="meta-extra">
+          {" "}
+          · {formatBytes(artifact.byteSize)} ·{" "}
+          <span className="filename">{artifact.originalFilename}</span>
+        </span>
+      </p>
+    </div>
+  );
+}
+
+function OrganizePopover({
+  organizing,
+  artifact,
+  privateArtifacts,
+  currentUserId,
+  subscription,
+  onChooseLevel,
+  initialFind,
+  view,
+  frameReady,
+  found,
+  runFind,
+  onChanged,
+  onOpenArtifact,
+  onOpenGallery,
+  onClose,
+}: {
+  organizing: Organizing | null;
+  artifact: Artifact;
+  privateArtifacts: boolean;
+  currentUserId: string;
+  subscription: Subscription | null;
+  onChooseLevel: (level: SubscriptionLevel) => Promise<void>;
+  initialFind: { query: string; key: number } | null;
+  view: "preview" | "text";
+  frameReady: boolean;
+  found: FindResult | null;
+  runFind: (query: string, index: number) => void;
+  onChanged: (artifact: Artifact) => void;
+  onOpenArtifact: ArtifactFullProps["onOpenArtifact"];
+  onOpenGallery: ArtifactFullProps["onOpenGallery"];
+  onClose: () => void;
+}) {
+  if (organizing === "tags") {
+    return <TagPicker artifacts={[artifact]} onChanged={onChanged} onClose={onClose} />;
+  }
+  if (organizing === "folder") {
+    return <FolderPicker artifacts={[artifact]} onChanged={onChanged} onClose={onClose} />;
+  }
+  if (organizing === "share") {
+    return (
+      <SharePopover
+        artifact={artifact}
+        privateArtifacts={privateArtifacts}
+        isCreator={artifact.creator.id === currentUserId}
+        onChanged={onChanged}
+        onClose={onClose}
+      />
+    );
+  }
+  if (organizing === "watch") {
+    return (
+      <WatchPopover
+        label="Watch"
+        subscription={subscription}
+        onChoose={onChooseLevel}
+        onClose={onClose}
+      />
+    );
+  }
+  if (organizing === "search") {
+    return (
+      <SearchPopover
+        key={initialFind?.key ?? 0}
+        initialQuery={initialFind?.query ?? ""}
+        initialScope={initialFind ? "artifact" : "everywhere"}
+        folderId={artifact.folder?.id ?? null}
+        // The markdown view is part of this page, where the browser's own find works.
+        find={view === "preview" && frameReady ? { result: found, run: runFind } : null}
+        onOpenArtifact={onOpenArtifact}
+        onOpenGallery={onOpenGallery}
+        onClose={onClose}
+      />
+    );
+  }
+  return null;
+}
+
+function ArtifactBody({
+  hidden,
+  error,
+  artifact,
+  versions,
+  compareFrom,
+  compareTo,
+  view,
+  frameKey,
+  viewedVersionId,
+  frameRef,
+  onHome,
+  onCompare,
+  onPreview,
+}: {
+  hidden: boolean;
+  error: string | null;
+  artifact: Artifact | null;
+  versions: ArtifactVersion[];
+  compareFrom: ArtifactVersion | undefined;
+  compareTo: ArtifactVersion | undefined;
+  view: "preview" | "text";
+  frameKey: number;
+  viewedVersionId: string | null;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+  onHome: () => void;
+  onCompare: (pair: { fromId: string; toId: string } | null) => void;
+  onPreview: (preview: { fromMarkdown: boolean }) => void;
+}) {
+  if (hidden) {
+    return (
+      <main className="shell">
+        <section className="empty">
+          <p>This artifact is private.</p>
+          <button type="button" onClick={onHome}>
+            Back to the gallery
+          </button>
+        </section>
+      </main>
+    );
+  }
+  if (error) {
+    return (
+      <main className="shell">
+        <p role="alert">{error}</p>
+      </main>
+    );
+  }
+  if (!artifact) {
+    return (
+      <main className="shell">
+        <p className="hint">Loading...</p>
+      </main>
+    );
+  }
+  if (compareFrom && compareTo) {
+    return (
+      <main className="full-text full-diff">
+        <ArtifactDiff
+          artifactId={artifact.id}
+          versions={versions}
+          from={compareFrom}
+          to={compareTo}
+          onSelect={onCompare}
+          onClose={() => onCompare(null)}
+        />
+      </main>
+    );
+  }
+  if (view === "text") {
+    return (
+      <main className="full-text">
+        <ArtifactText key={frameKey} artifactId={artifact.id} versionId={viewedVersionId} />
+      </main>
+    );
+  }
+  return (
+    <ArtifactPreview
+      key={frameKey}
+      ref={frameRef}
+      artifactId={artifact.id}
+      title={artifact.title}
+      className="preview-full"
+      versionId={viewedVersionId}
+      onPreview={onPreview}
+    />
+  );
+}
+
+function SelectionOverlay({
+  live,
+  view,
+  frame,
+  onComment,
+}: {
+  live: LiveSelection | null;
+  view: "preview" | "text";
+  frame: HTMLIFrameElement | null;
+  onComment: () => void;
+}) {
+  // The rectangle is relative to the frame's viewport, which is the frame's
+  // box on this page. The control sits at the selection's top right corner,
+  // kept inside the frame.
+  const frameBox = frame?.getBoundingClientRect();
+  if (!live || view !== "preview" || !frameBox) return null;
+  return (
+    <button
+      type="button"
+      className="selection-overlay"
+      aria-controls={COMMENTS_PANEL_ID}
+      aria-label="Comment on selection"
+      title="Comment on selection"
+      style={{
+        top: Math.min(
+          Math.max(frameBox.top + live.rect.top - 8, frameBox.top),
+          frameBox.bottom - 40,
+        ),
+        left: Math.min(
+          Math.max(frameBox.left + live.rect.right + 8, frameBox.left),
+          frameBox.right - 40,
+        ),
+      }}
+      onClick={onComment}
+    >
+      <CommentIcon />
+    </button>
+  );
+}
+
 /**
  * One artifact filling everything below the masthead, which carries the
  * artifact's name, its metadata and the actions on it. The frame scrolls its
@@ -196,12 +697,10 @@ export function ArtifactFull({
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [organizing, setOrganizing] = useState<
-    "tags" | "folder" | "watch" | "search" | "share" | null
-  >(null);
+  const [organizing, setOrganizing] = useState<Organizing | null>(null);
   const [selection, setSelection] = useState<CommentAnchor | null>(null);
   /** What is selected in the artifact right now, and where, for the overlay. */
-  const [live, setLive] = useState<{ anchor: CommentAnchor; rect: SelectionRect } | null>(null);
+  const [live, setLive] = useState<LiveSelection | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [readCommentIds, setReadCommentIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -399,42 +898,28 @@ export function ArtifactFull({
     [currentUserId],
   );
 
-  const handleBridgeMessage = useCallback(
-    (message: BridgeMessage) => {
-      if (message.type === "ready") {
-        // The frame just loaded (or reloaded), so it knows nothing yet.
-        setFrameReady(true);
-        sendToPreview(frameRef.current, { type: "mode", enabled: panelOpen });
-        sendToPreview(frameRef.current, { type: "highlights", anchors: highlights });
-        sendToPreview(frameRef.current, { type: "comments", comments: pageComments });
-        sendToPreview(frameRef.current, {
-          type: "entries",
-          entries: pageEntries,
-          viewerId: currentUserId,
-          varda,
-        });
-        if (fromMarkdown) sendToPreview(frameRef.current, { type: "code-copy" });
-      } else if (message.type === "copy") {
-        if (fromMarkdown) copyFromPreview(frameRef.current, message.text);
-      } else if (message.type === "selection") {
-        setLive(
-          message.anchor && message.rect ? { anchor: message.anchor, rect: message.rect } : null,
-        );
-        if (panelOpen) setSelection(message.anchor);
-      } else if (message.type === "open") {
-        openFromPreview(message.url);
-      } else if (message.type === "hash") {
-        showFragment(message.hash);
-      } else if (message.type === "set" || message.type === "clear") {
-        if (!readerIsActing()) return;
-        void changeEntry(message.key, message.type === "set" ? { value: message.value } : null);
-      } else if (message.type === "found") {
-        setFound({ count: message.count, index: message.index, more: message.more });
-      } else {
-        setFocusedId(message.id);
-        setPanelOpen(true);
-      }
-    },
+  const onBridgeMessage = useCallback(
+    (message: BridgeMessage) =>
+      handleBridgeMessage(message, {
+        frame: frameRef.current,
+        initial: [
+          { type: "mode", enabled: panelOpen },
+          { type: "highlights", anchors: highlights },
+          { type: "comments", comments: pageComments },
+          { type: "entries", entries: pageEntries, viewerId: currentUserId, varda },
+        ],
+        fromMarkdown,
+        panelOpen,
+        onReady: () => setFrameReady(true),
+        onLive: setLive,
+        onSelection: setSelection,
+        onEntry: changeEntry,
+        onFound: setFound,
+        onFocus: (commentId) => {
+          setFocusedId(commentId);
+          setPanelOpen(true);
+        },
+      }),
     [
       panelOpen,
       highlights,
@@ -447,7 +932,7 @@ export function ArtifactFull({
     ],
   );
 
-  usePreviewBridge(frameRef, handleBridgeMessage);
+  usePreviewBridge(frameRef, onBridgeMessage);
 
   const runFind = useCallback((query: string, index: number) => {
     if (query.trim() === "") setFound(null);
@@ -597,19 +1082,13 @@ export function ArtifactFull({
   useLiveEvents((event) => {
     // The reader's own change is already on its way back with the new artifact.
     if (changing) return;
-    if (event.type === "reconnected" || (event.type === "artifact.changed" && event.id === id)) {
+    const { reload, seen } = liveEventEffect(event, id);
+    if (reload) {
       void load();
       void loadVersions();
     }
     // The page shows what arrived, so the reader has seen it.
-    if (
-      event.type === "reconnected" ||
-      (event.type === "artifact.changed" && event.id === id) ||
-      ((event.type === "comment.changed" || event.type === "entry.changed") &&
-        event.artifactId === id)
-    ) {
-      recordVisit();
-    }
+    if (seen) recordVisit();
   });
 
   // The tab has no heading to read, so its name is the only label it gets.
@@ -658,108 +1137,27 @@ export function ArtifactFull({
   );
   const watching = effectiveLevel(subscription);
 
-  const actions: HeaderAction[] = artifact
-    ? [
-        {
-          id: "copy",
-          label: copied ? "Link copied" : "Copy link",
-          icon: <LinkIcon />,
-          onSelect: () => void copyLink(),
-          keepsMenuOpen: true,
+  const actions = artifact
+    ? headerActions({
+        artifact,
+        currentUserId,
+        privateArtifacts,
+        publicLinks,
+        copied,
+        changing,
+        view,
+        viewedVersion,
+        viewedVersionId,
+        watching,
+        organizing,
+        setOrganizing,
+        onCopyLink: copyLink,
+        onChange: change,
+        onView: (next) => {
+          setComparing(null);
+          setView(next);
         },
-        {
-          id: "status",
-          label: artifact.status === "solved" ? "Reopen" : "Mark solved",
-          icon: artifact.status === "solved" ? <ReopenIcon /> : <CheckIcon />,
-          disabled: changing,
-          onSelect: () =>
-            void change(() =>
-              setArtifactStatus(artifact.id, artifact.status === "solved" ? "open" : "solved"),
-            ),
-        },
-        {
-          id: "archive",
-          label: artifact.archivedAt ? "Restore" : "Archive",
-          icon: artifact.archivedAt ? <RestoreIcon /> : <ArchiveIcon />,
-          disabled: changing,
-          onSelect: () => void change(() => setArtifactArchived(artifact.id, !artifact.archivedAt)),
-        },
-        // A private artifact here is the reader's own.
-        ...(publicLinks
-          ? [
-              {
-                id: "share",
-                label: "Share",
-                icon: <ShareIcon />,
-                pressed: organizing === "share",
-                expanded: organizing === "share",
-                active: artifact.publicLink,
-                onSelect: () => setOrganizing(organizing === "share" ? null : "share"),
-              },
-            ]
-          : privateArtifacts && artifact.creator.id === currentUserId
-            ? [
-                {
-                  id: "visibility",
-                  label: artifact.visibility === "private" ? "Share with everyone" : "Make private",
-                  icon: artifact.visibility === "private" ? <UnlockIcon /> : <LockIcon />,
-                  disabled: changing,
-                  onSelect: () =>
-                    void change(() =>
-                      setArtifactVisibility(
-                        artifact.id,
-                        artifact.visibility === "private" ? "shared" : "private",
-                      ),
-                    ),
-                },
-              ]
-            : []),
-        {
-          id: "download",
-          label: "Download source",
-          icon: <DownloadIcon />,
-          download: {
-            href: sourceUrl(artifact.id, viewedVersionId),
-            filename: viewedVersion?.originalFilename ?? artifact.originalFilename,
-          },
-        },
-        {
-          id: "view",
-          label: view === "text" ? "View preview" : "View markdown",
-          icon: view === "text" ? <PreviewIcon /> : <TextIcon />,
-          pressed: view === "text",
-          onSelect: () => {
-            setComparing(null);
-            setView(view === "text" ? "preview" : "text");
-          },
-        },
-        {
-          id: "tags",
-          label: "Tags",
-          icon: <TagIcon />,
-          pressed: organizing === "tags",
-          expanded: organizing === "tags",
-          dot: artifact.tags.length > 0,
-          onSelect: () => setOrganizing(organizing === "tags" ? null : "tags"),
-        },
-        {
-          id: "folder",
-          label: "Move to folder",
-          icon: <FolderIcon />,
-          pressed: organizing === "folder",
-          expanded: organizing === "folder",
-          onSelect: () => setOrganizing(organizing === "folder" ? null : "folder"),
-        },
-        {
-          id: "watch",
-          label: watchLabel(watching),
-          icon: <EyeIcon />,
-          pressed: organizing === "watch",
-          expanded: organizing === "watch",
-          active: watching !== "none",
-          onSelect: () => setOrganizing(organizing === "watch" ? null : "watch"),
-        },
-      ]
+      })
     : [];
 
   const closeOrganizing = useCallback(() => setOrganizing(null), []);
@@ -775,75 +1173,24 @@ export function ArtifactFull({
     pressed: panelOpen,
     expanded: panelOpen,
     controls: COMMENTS_PANEL_ID,
-    count:
-      openComments > 0
-        ? {
-            value: openComments,
-            description: `${openComments === 1 ? "1 open comment" : `${openComments} open comments`}, ${
-              unreadComments === 0 ? "all read" : `${unreadComments} unread`
-            }`,
-            read: unreadComments === 0,
-          }
-        : undefined,
+    count: commentCount(openComments, unreadComments),
     onSelect: () => setPanelOpen((open) => !open),
   };
 
-  const searchAction: HeaderAction = {
-    id: "search",
+  const searchAction = popoverAction("search", organizing, setOrganizing, {
     label: "Search",
     icon: <SearchIcon />,
-    pressed: organizing === "search",
-    expanded: organizing === "search",
-    onSelect: () => setOrganizing(organizing === "search" ? null : "search"),
-  };
+  });
 
   const header = artifact ? (
     <div className="full-header">
-      <div className="full-title">
-        <div className="full-name">
-          {artifact.folder ? (
-            <>
-              <button
-                type="button"
-                className="icon-button icon-only folder-link"
-                onClick={() => artifact.folder && onOpenFolder(artifact.folder.id)}
-              >
-                <FolderIcon size={20} />
-                <span>Open folder {artifact.folder.name}</span>
-              </button>
-              <ChevronRightIcon />
-            </>
-          ) : null}
-          <h1 title={artifact.title}>
-            {artifact.title}
-            {artifact.status === "solved" ? <span className="badge solved">solved</span> : null}
-            {artifact.archivedAt ? <span className="badge">archived</span> : null}
-            {artifact.visibility === "private" ? <span className="badge">private</span> : null}
-            {artifact.publicLink ? <span className="badge">public link</span> : null}
-          </h1>
-          {viewedVersion && versions.length > 1 ? (
-            <button
-              type="button"
-              className="version-pill"
-              aria-controls={COMMENTS_PANEL_ID}
-              aria-label={`Show versions, viewing version ${viewedVersion.number}`}
-              title="Show versions"
-              onClick={showVersions}
-            >
-              v{viewedVersion.number}
-            </button>
-          ) : null}
-        </div>
-        <p className="detail-meta">
-          <MemberLink id={artifact.creator.id}>{artifact.creator.name}</MemberLink> ·{" "}
-          <RelativeTime iso={artifact.createdAt} />
-          <span className="meta-extra">
-            {" "}
-            · {formatBytes(artifact.byteSize)} ·{" "}
-            <span className="filename">{artifact.originalFilename}</span>
-          </span>
-        </p>
-      </div>
+      <ArtifactTitle
+        artifact={artifact}
+        viewedVersion={viewedVersion}
+        versionCount={versions.length}
+        onOpenFolder={onOpenFolder}
+        onShowVersions={showVersions}
+      />
       <div className="full-actions">
         {actions.map((action) => (
           <HeaderControl key={action.id} action={action} className="icon-button icon-only" />
@@ -852,42 +1199,23 @@ export function ArtifactFull({
         <HeaderControl action={commentsAction} className="icon-button icon-only" />
         <HeaderControl action={searchAction} className="icon-button icon-only" />
       </div>
-      {organizing === "tags" ? (
-        <TagPicker artifacts={[artifact]} onChanged={setArtifact} onClose={closeOrganizing} />
-      ) : null}
-      {organizing === "folder" ? (
-        <FolderPicker artifacts={[artifact]} onChanged={setArtifact} onClose={closeOrganizing} />
-      ) : null}
-      {organizing === "share" ? (
-        <SharePopover
-          artifact={artifact}
-          privateArtifacts={privateArtifacts}
-          isCreator={artifact.creator.id === currentUserId}
-          onChanged={setArtifact}
-          onClose={closeOrganizing}
-        />
-      ) : null}
-      {organizing === "watch" ? (
-        <WatchPopover
-          label="Watch"
-          subscription={subscription}
-          onChoose={chooseLevel}
-          onClose={closeOrganizing}
-        />
-      ) : null}
-      {organizing === "search" ? (
-        <SearchPopover
-          key={initialFind?.key ?? 0}
-          initialQuery={initialFind?.query ?? ""}
-          initialScope={initialFind ? "artifact" : "everywhere"}
-          folderId={artifact.folder?.id ?? null}
-          // The markdown view is part of this page, where the browser's own find works.
-          find={view === "preview" && frameReady ? { result: found, run: runFind } : null}
-          onOpenArtifact={onOpenArtifact}
-          onOpenGallery={onOpenGallery}
-          onClose={closeOrganizing}
-        />
-      ) : null}
+      <OrganizePopover
+        organizing={organizing}
+        artifact={artifact}
+        privateArtifacts={privateArtifacts}
+        currentUserId={currentUserId}
+        subscription={subscription}
+        onChooseLevel={chooseLevel}
+        initialFind={initialFind}
+        view={view}
+        frameReady={frameReady}
+        found={found}
+        runFind={runFind}
+        onChanged={setArtifact}
+        onOpenArtifact={onOpenArtifact}
+        onOpenGallery={onOpenGallery}
+        onClose={closeOrganizing}
+      />
       {problem ? (
         <p className="problem" role="alert">
           {problem}
@@ -907,91 +1235,6 @@ export function ArtifactFull({
           />
         ))
     : undefined;
-
-  let body: ReactNode;
-  if (hidden) {
-    body = (
-      <main className="shell">
-        <section className="empty">
-          <p>This artifact is private.</p>
-          <button type="button" onClick={onHome}>
-            Back to the gallery
-          </button>
-        </section>
-      </main>
-    );
-  } else if (error) {
-    body = (
-      <main className="shell">
-        <p role="alert">{error}</p>
-      </main>
-    );
-  } else if (!artifact) {
-    body = (
-      <main className="shell">
-        <p className="hint">Loading...</p>
-      </main>
-    );
-  } else if (compareFrom && compareTo) {
-    body = (
-      <main className="full-text full-diff">
-        <ArtifactDiff
-          artifactId={artifact.id}
-          versions={versions}
-          from={compareFrom}
-          to={compareTo}
-          onSelect={setComparing}
-          onClose={() => setComparing(null)}
-        />
-      </main>
-    );
-  } else if (view === "text") {
-    body = (
-      <main className="full-text">
-        <ArtifactText key={frameKey} artifactId={artifact.id} versionId={viewedVersionId} />
-      </main>
-    );
-  } else {
-    body = (
-      <ArtifactPreview
-        key={frameKey}
-        ref={frameRef}
-        artifactId={artifact.id}
-        title={artifact.title}
-        className="preview-full"
-        versionId={viewedVersionId}
-        onPreview={(preview) => setFromMarkdown(preview.fromMarkdown)}
-      />
-    );
-  }
-
-  // The rectangle is relative to the frame's viewport, which is the frame's
-  // box on this page. The control sits at the selection's top right corner,
-  // kept inside the frame.
-  const frameBox = frameRef.current?.getBoundingClientRect();
-  const overlay =
-    live && view === "preview" && frameBox ? (
-      <button
-        type="button"
-        className="selection-overlay"
-        aria-controls={COMMENTS_PANEL_ID}
-        aria-label="Comment on selection"
-        title="Comment on selection"
-        style={{
-          top: Math.min(
-            Math.max(frameBox.top + live.rect.top - 8, frameBox.top),
-            frameBox.bottom - 40,
-          ),
-          left: Math.min(
-            Math.max(frameBox.left + live.rect.right + 8, frameBox.left),
-            frameBox.right - 40,
-          ),
-        }}
-        onClick={commentOnSelection}
-      >
-        <CommentIcon />
-      </button>
-    ) : null;
 
   return (
     <div className="full">
@@ -1034,8 +1277,27 @@ export function ArtifactFull({
         {header}
       </Masthead>
       <div className={panelOpen ? "full-body panel-open" : "full-body"}>
-        {body}
-        {overlay}
+        <ArtifactBody
+          hidden={hidden}
+          error={error}
+          artifact={artifact}
+          versions={versions}
+          compareFrom={compareFrom}
+          compareTo={compareTo}
+          view={view}
+          frameKey={frameKey}
+          viewedVersionId={viewedVersionId}
+          frameRef={frameRef}
+          onHome={onHome}
+          onCompare={setComparing}
+          onPreview={(preview) => setFromMarkdown(preview.fromMarkdown)}
+        />
+        <SelectionOverlay
+          live={live}
+          view={view}
+          frame={frameRef.current}
+          onComment={commentOnSelection}
+        />
         {recorded ? (
           <p className="recorded-notice" role="status">
             {recorded}
