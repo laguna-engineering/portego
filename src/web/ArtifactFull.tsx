@@ -1,12 +1,4 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ArtifactDiff } from "./ArtifactDiff.tsx";
 import { ArtifactPreview } from "./ArtifactPreview.tsx";
 import { ArtifactText } from "./ArtifactText.tsx";
@@ -14,23 +6,29 @@ import {
   ApiError,
   type Artifact,
   type ArtifactVersion,
-  type Comment,
   type CommentAnchor,
-  clearEntry,
-  type Entry,
-  entryWriteProblem,
-  fetchArtifact,
-  fetchVersions,
-  markVersionsSeen,
   type Subscription,
   type SubscriptionLevel,
   setArtifactArchived,
   setArtifactStatus,
   setArtifactVisibility,
-  setEntry,
   sourceUrl,
-  type VardaStatus,
 } from "./api.ts";
+import {
+  type Notice,
+  type Organizing,
+  useArtifact,
+  useArtifactSubscription,
+  useComments,
+  useDocumentTitle,
+  useEntries,
+  useFind,
+  useFrameSync,
+  useLinkTarget,
+  useLiveReload,
+  useVersions,
+  useViewedVersion,
+} from "./artifact-state.ts";
 import { COMMENTS_PANEL_ID, CommentsPanel } from "./CommentsPanel.tsx";
 import { useFaviconDot } from "./favicon.ts";
 import { formatBytes } from "./format.ts";
@@ -53,7 +51,6 @@ import {
   TextIcon,
   UnlockIcon,
 } from "./Icons.tsx";
-import { type LiveEvent, useLiveEvents } from "./live.ts";
 import { Masthead } from "./Masthead.tsx";
 import { MemberLink } from "./Member.tsx";
 import { FolderPicker, TagPicker } from "./Organize.tsx";
@@ -62,19 +59,17 @@ import {
   type BridgeMessage,
   copyFromPreview,
   openFromPreview,
-  type PageEntry,
   readerIsActing,
   type SelectionRect,
   sendToPreview,
   showFragment,
-  toPageEntry,
   usePreviewBridge,
 } from "./preview-bridge.ts";
 import { RelativeTime } from "./RelativeTime.tsx";
 import { type ArtifactTarget, artifactPath, type GalleryFilters } from "./router.ts";
 import { type FindResult, SearchPopover, useSearchShortcut } from "./Search.tsx";
 import { SharePopover } from "./Share.tsx";
-import { effectiveLevel, useSubscription, WatchPopover, watchLabel } from "./Watch.tsx";
+import { WatchPopover, watchLabel } from "./Watch.tsx";
 
 export type ArtifactFullProps = {
   id: string;
@@ -174,8 +169,6 @@ function HeaderControl({
     </button>
   );
 }
-
-type Organizing = "tags" | "folder" | "watch" | "search" | "share";
 
 /** A header button that opens and closes one of the organizing popovers. */
 function popoverAction(
@@ -329,17 +322,6 @@ function commentCount(open: number, unread: number): HeaderAction["count"] {
     }`,
     read: unread === 0,
   };
-}
-
-/** Whether a live event reloads the open artifact, and whether it counts as seen. */
-function liveEventEffect(event: LiveEvent, id: string): { reload: boolean; seen: boolean } {
-  const reload =
-    event.type === "reconnected" || (event.type === "artifact.changed" && event.id === id);
-  const seen =
-    reload ||
-    ((event.type === "comment.changed" || event.type === "entry.changed") &&
-      event.artifactId === id);
-  return { reload, seen };
 }
 
 type LiveSelection = { anchor: CommentAnchor; rect: SelectionRect };
@@ -665,6 +647,23 @@ function SelectionOverlay({
   );
 }
 
+function headerMenu(actions: HeaderAction[]) {
+  return (close: () => void) =>
+    actions.map((action) => (
+      <HeaderControl
+        key={action.id}
+        action={action}
+        className="menu-row"
+        onDone={action.keepsMenuOpen ? undefined : close}
+      />
+    ));
+}
+
+function noticeFor(notice: Notice | null, onOpen: (commentId: string | undefined) => void) {
+  if (!notice) return null;
+  return { message: notice.message, onSelect: () => onOpen(notice.commentId) };
+}
+
 /**
  * One artifact filling everything below the masthead, which carries the
  * artifact's name, its metadata and the actions on it. The frame scrolls its
@@ -687,10 +686,11 @@ export function ArtifactFull({
   find = null,
   onLinkShown,
 }: ArtifactFullProps) {
-  const [artifact, setArtifact] = useState<Artifact | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  /** Someone else's private artifact, of which the page shows nothing. */
-  const [hidden, setHidden] = useState(false);
+  const { artifact, setArtifact, error, hidden, load } = useArtifact(id);
+  const { versions, newVersion, recordVisit, loadVersions, showVersion, showNewest } = useVersions(
+    id,
+    currentUserId,
+  );
   const [view, setView] = useState<"preview" | "text">("preview");
   const [fromMarkdown, setFromMarkdown] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -702,200 +702,51 @@ export function ArtifactFull({
   /** What is selected in the artifact right now, and where, for the overlay. */
   const [live, setLive] = useState<LiveSelection | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [readCommentIds, setReadCommentIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [showSolved, setShowSolved] = useState(false);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [varda, setVarda] = useState<VardaStatus | null>(null);
-  const handleEntries = useCallback((list: Entry[], status: VardaStatus | null) => {
-    setEntries(list);
-    setVarda(status);
-  }, []);
-  /** The entry the artifact just recorded for the reader, shown for a moment. */
-  const [recorded, setRecorded] = useState<string | null>(null);
-  /** A comment added from somewhere other than this page, shown for a moment. */
-  const [notice, setNotice] = useState<{ message: string; commentId?: string } | null>(null);
-  /** A version uploaded from somewhere other than this page, shown until the reader refreshes. */
-  const [newVersion, setNewVersion] = useState(false);
   // The frame keeps what it loaded for the current version, so showing a newer
   // current version takes a remount.
   const [frameKey, setFrameKey] = useState(0);
-  // What the reader has already seen. Null until the first load, which
-  // announces nothing.
-  const newestVersion = useRef<number | null>(null);
-  /** The newest version the page has shown, which a visit reports. */
-  const shownVersion = useRef<number | null>(null);
-  const knownComments = useRef<Set<string> | null>(null);
-  const [versions, setVersions] = useState<ArtifactVersion[]>([]);
-  /** The version being viewed. Null means the current version. */
-  const [viewedVersionId, setViewedVersionId] = useState<string | null>(null);
-  const request = useRef(0);
-  const versionsRequest = useRef(0);
-  const shown = useRef(false);
-  const frameRef = useRef<HTMLIFrameElement>(null);
-
-  // The viewed version's id, resolved against the current one when nothing
-  // specific is being viewed.
-  const viewedId = viewedVersionId ?? artifact?.currentVersionId ?? null;
-
-  // A reload may have dropped the version being viewed, e.g. because it was
-  // an artifact that no longer exists under this id. Falling back to the
-  // current version is the only sensible thing left to show.
-  useEffect(() => {
-    if (viewedVersionId === null || versions.length === 0) return;
-    if (!versions.some((version) => version.id === viewedVersionId)) setViewedVersionId(null);
-  }, [versions, viewedVersionId]);
-
-  const viewedVersion = versions.find((version) => version.id === viewedId) ?? null;
-
-  /** Two versions being compared, set from the versions panel. */
-  const [comparing, setComparing] = useState<{ fromId: string; toId: string } | null>(null);
-  const compareFrom = versions.find((version) => version.id === comparing?.fromId);
-  const compareTo = versions.find((version) => version.id === comparing?.toId);
-
-  function compareWith(versionId: string) {
-    const other = versions.find((version) => version.id === versionId);
-    if (!viewedVersion || !other) return;
-    const [from, to] =
-      other.number < viewedVersion.number ? [other, viewedVersion] : [viewedVersion, other];
-    setComparing({ fromId: from.id, toId: to.id });
-  }
-
-  function selectVersion(versionId: string) {
-    setComparing(null);
-    setViewedVersionId(versionId);
-    const picked = versions.find((version) => version.id === versionId);
-    if (picked && shownVersion.current !== null && picked.number > shownVersion.current) {
-      shownVersion.current = picked.number;
-      recordVisit();
-    }
-  }
-
   /** A comment from a link, waiting to be revealed in the artifact. */
   const [pendingReveal, setPendingReveal] = useState<string | null>(null);
   const [frameReady, setFrameReady] = useState(false);
-  /** How many matches the frame found for the reader's find, and which is current. */
-  const [found, setFound] = useState<FindResult | null>(null);
-  /** Text from a link, waiting for the artifact to show before it is found. */
-  const [pendingFind, setPendingFind] = useState<string | null>(null);
-  /**
-   * What the search popover opens with, when a link asked for a find. The
-   * number remounts an open popover for a second find.
-   */
-  const [initialFind, setInitialFind] = useState<{ query: string; key: number } | null>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
 
-  const linkShown = useRef(onLinkShown);
-  useEffect(() => {
-    linkShown.current = onLinkShown;
-  });
-
-  useEffect(() => {
-    if (!find) return;
-    setPendingFind(find);
-    linkShown.current?.();
-  }, [find]);
-
-  useEffect(() => {
-    if (!versionId && !commentId) return;
-    if (versionId) setViewedVersionId(versionId);
-    if (commentId) {
-      setFocusedId(commentId);
-      setPendingReveal(commentId);
-    }
-    setPanelOpen(true);
-    linkShown.current?.();
-  }, [versionId, commentId]);
-
-  /** Root comments of solved threads. Only a root carries the thread's state. */
-  const solvedRoots = useMemo(
-    () => new Set(comments.filter((comment) => comment.solved).map((comment) => comment.id)),
-    [comments],
+  const {
+    viewedVersionId,
+    setViewedVersionId,
+    viewedVersion,
+    compareFrom,
+    compareTo,
+    setComparing,
+    compareWith,
+    selectVersion,
+  } = useViewedVersion(versions, artifact, showVersion);
+  const {
+    comments,
+    solvedRoots,
+    showSolved,
+    setShowSolved,
+    openComments,
+    unreadComments,
+    highlights,
+    pageComments,
+    notice,
+    setNotice,
+    handleComments,
+  } = useComments(currentUserId);
+  const { varda, handleEntries, pageEntries, recorded, changeEntry } = useEntries(
+    artifact,
+    setProblem,
   );
-
-  const openList = comments.filter((comment) => !solvedRoots.has(comment.parentId ?? comment.id));
-  const openComments = openList.length;
-  const unreadComments = openList.filter(
-    (comment) => comment.author.id !== currentUserId && !readCommentIds.has(comment.id),
-  ).length;
-
-  const highlights = useMemo(
-    () =>
-      comments
-        .filter((comment): comment is Comment & { anchor: CommentAnchor } => comment.anchor != null)
-        .filter((comment) => showSolved || !solvedRoots.has(comment.id))
-        .map(({ id: commentId, anchor }) =>
-          solvedRoots.has(commentId)
-            ? { id: commentId, ...anchor, solved: true }
-            : { id: commentId, ...anchor },
-        ),
-    [comments, showSolved, solvedRoots],
+  const { found, setFound, runFind, initialFind, setPendingFind } = useFind(
+    frameRef,
+    frameReady,
+    view,
+    organizing,
+    setOrganizing,
   );
-
-  const pageComments = useMemo(
-    () =>
-      comments.map((comment) => ({
-        id: comment.id,
-        body: comment.body,
-        author: comment.author.name,
-        createdAt: comment.createdAt,
-        anchor: comment.anchor,
-        parentId: comment.parentId,
-        versionNumber: comment.versionNumber,
-      })),
-    [comments],
-  );
-
-  const pageEntries = useMemo((): PageEntry[] => entries.map(toPageEntry), [entries]);
-
-  // The change reaches the page as the next entries update.
-  const changeEntry = useCallback(
-    async (key: string, change: { value: unknown } | null) => {
-      if (!artifact) return;
-      try {
-        if (change) await setEntry(artifact.id, key, change.value);
-        else await clearEntry(artifact.id, key);
-        setRecorded(change ? "Saved" : "Removed");
-      } catch (error) {
-        setProblem(entryWriteProblem(error));
-      }
-    },
-    [artifact],
-  );
-
-  useEffect(() => {
-    if (!recorded) return;
-    const timer = window.setTimeout(() => setRecorded(null), 4000);
-    return () => window.clearTimeout(timer);
-  }, [recorded]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
-  const handleComments = useCallback(
-    (list: Comment[], readIds: ReadonlySet<string>) => {
-      setComments(list);
-      setReadCommentIds(readIds);
-      const known = knownComments.current;
-      knownComments.current = new Set(list.map((comment) => comment.id));
-      if (!known) return;
-      // The reader's agent writes as the reader, so a comment of theirs is
-      // news unless they wrote it in the web app.
-      const fresh = list.filter(
-        (comment) =>
-          !known.has(comment.id) && !(comment.inApp && comment.author.id === currentUserId),
-      );
-      const [first] = fresh;
-      if (!first) return;
-      setNotice({
-        message:
-          fresh.length > 1 ? `${fresh.length} new comments` : `${first.author.name} commented`,
-        commentId: first.id,
-      });
-    },
-    [currentUserId],
+  useLinkTarget(
+    { versionId, commentId, find, onLinkShown },
+    { setViewedVersionId, setFocusedId, setPendingReveal, setPanelOpen, setPendingFind },
   );
 
   const onBridgeMessage = useCallback(
@@ -929,61 +780,27 @@ export function ArtifactFull({
       varda,
       changeEntry,
       fromMarkdown,
+      setFound,
     ],
   );
 
   usePreviewBridge(frameRef, onBridgeMessage);
 
-  const runFind = useCallback((query: string, index: number) => {
-    if (query.trim() === "") setFound(null);
-    sendToPreview(frameRef.current, { type: "find", query, index });
-  }, []);
-
-  useEffect(() => {
-    sendToPreview(frameRef.current, { type: "mode", enabled: panelOpen });
-    if (!panelOpen) setSelection(null);
-  }, [panelOpen]);
-
-  useEffect(() => {
-    sendToPreview(frameRef.current, { type: "highlights", anchors: highlights });
-  }, [highlights]);
-
-  // After the highlights above, so the frame knows the passage by the time it
-  // is asked to reveal it.
-  useEffect(() => {
-    if (!pendingReveal || !frameReady) return;
-    const target = comments.find((comment) => comment.id === pendingReveal);
-    if (!target) return;
-    // A solved thread's passage is painted once the panel shows solved threads.
-    if (solvedRoots.has(target.parentId ?? target.id) && !showSolved) return;
-    sendToPreview(frameRef.current, { type: "reveal", id: pendingReveal });
-    setPendingReveal(null);
-  }, [pendingReveal, frameReady, comments, solvedRoots, showSolved]);
-
-  // The popover finds in the frame, so a link's find waits until the frame can answer.
-  useEffect(() => {
-    if (!pendingFind || !frameReady || view !== "preview") return;
-    setInitialFind((previous) => ({ query: pendingFind, key: (previous?.key ?? 0) + 1 }));
-    setOrganizing("search");
-    setPendingFind(null);
-  }, [pendingFind, frameReady, view]);
-
-  useEffect(() => {
-    if (organizing !== "search") setInitialFind(null);
-  }, [organizing]);
-
-  useEffect(() => {
-    sendToPreview(frameRef.current, { type: "comments", comments: pageComments });
-  }, [pageComments]);
-
-  useEffect(() => {
-    sendToPreview(frameRef.current, {
-      type: "entries",
-      entries: pageEntries,
-      viewerId: currentUserId,
-      varda,
-    });
-  }, [pageEntries, currentUserId, varda]);
+  useFrameSync(frameRef, {
+    panelOpen,
+    setSelection,
+    highlights,
+    pendingReveal,
+    setPendingReveal,
+    frameReady,
+    comments,
+    solvedRoots,
+    showSolved,
+    pageComments,
+    pageEntries,
+    currentUserId,
+    varda,
+  });
 
   // Takes the selection into the composer, like the comment control in the
   // margin of a document. The panel opens if it was closed.
@@ -1018,89 +835,13 @@ export function ArtifactFull({
     setFocusedId(commentId);
   }, []);
 
-  const load = useCallback(async () => {
-    const attempt = ++request.current;
-    try {
-      const found = await fetchArtifact(id);
-      // A slower earlier request must not overwrite a later one.
-      if (attempt !== request.current) return;
-      shown.current = true;
-      setHidden(false);
-      setArtifact(found);
-    } catch (cause) {
-      if (attempt !== request.current) return;
-      // Its creator made it private while it was open here.
-      if (cause instanceof ApiError && cause.code === "PRIVATE") {
-        setArtifact(null);
-        setHidden(true);
-        return;
-      }
-      // A background reload that fails leaves the artifact on screen.
-      if (shown.current) return;
-      setError(cause instanceof ApiError ? cause.message : "Could not load the artifact.");
-    }
-  }, [id]);
-
-  const recordVisit = useCallback(() => {
-    if (shownVersion.current === null) return;
-    markVersionsSeen(id, shownVersion.current).catch(() => {
-      // The bell keeps the items unread, as the server still counts them.
-    });
-  }, [id]);
-
-  const loadVersions = useCallback(async () => {
-    const attempt = ++versionsRequest.current;
-    try {
-      const found = await fetchVersions(id);
-      if (attempt !== versionsRequest.current) return;
-      setVersions(found);
-      // The list comes highest first.
-      const newest = found[0];
-      if (newest) {
-        const seen = newestVersion.current;
-        const mine = newest.inApp && newest.creator.id === currentUserId;
-        if (seen !== null && newest.number > seen && !mine) {
-          setNewVersion(true);
-        }
-        newestVersion.current = Math.max(seen ?? 0, newest.number);
-        if (seen === null) {
-          shownVersion.current = newest.number;
-          recordVisit();
-        }
-      }
-    } catch {
-      // The version list is supplementary; a failure here leaves the artifact
-      // itself, and whatever version was being viewed, on screen.
-    }
-  }, [id, currentUserId, recordVisit]);
-
   useEffect(() => {
     void load();
     void loadVersions();
   }, [load, loadVersions]);
 
-  useLiveEvents((event) => {
-    // The reader's own change is already on its way back with the new artifact.
-    if (changing) return;
-    const { reload, seen } = liveEventEffect(event, id);
-    if (reload) {
-      void load();
-      void loadVersions();
-    }
-    // The page shows what arrived, so the reader has seen it.
-    if (seen) recordVisit();
-  });
-
-  // The tab has no heading to read, so its name is the only label it gets.
-  useEffect(() => {
-    if (!artifact) return;
-    const previous = document.title;
-    document.title = artifact.title;
-    return () => {
-      document.title = previous;
-    };
-  }, [artifact]);
-
+  useLiveReload(id, changing, load, loadVersions, recordVisit);
+  useDocumentTitle(artifact);
   useFaviconDot(newVersion);
 
   async function change(action: () => Promise<Artifact>) {
@@ -1129,13 +870,11 @@ export function ArtifactFull({
     }
   }
 
-  // Commenting or uploading a version can follow the artifact again, and
-  // moving it changes the folder it inherits a level from.
-  const { subscription, choose: chooseLevel } = useSubscription(
-    artifact ? { kind: "artifacts", id: artifact.id } : null,
-    `${artifact?.folder?.id}:${comments.length}:${versions.length}`,
+  const { subscription, chooseLevel, watching } = useArtifactSubscription(
+    artifact,
+    comments.length,
+    versions.length,
   );
-  const watching = effectiveLevel(subscription);
 
   const actions = artifact
     ? headerActions({
@@ -1182,6 +921,19 @@ export function ArtifactFull({
     icon: <SearchIcon />,
   });
 
+  function openNotice(noticeCommentId: string | undefined) {
+    setNotice(null);
+    setPanelOpen(true);
+    if (noticeCommentId) revealComment(noticeCommentId);
+  }
+
+  function refresh() {
+    showNewest();
+    setComparing(null);
+    setViewedVersionId(null);
+    setFrameKey((key) => key + 1);
+  }
+
   const header = artifact ? (
     <div className="full-header">
       <ArtifactTitle
@@ -1224,18 +976,6 @@ export function ArtifactFull({
     </div>
   ) : null;
 
-  const menu = artifact
-    ? (close: () => void) =>
-        [...actions, commentsAction, searchAction].map((action) => (
-          <HeaderControl
-            key={action.id}
-            action={action}
-            className="menu-row"
-            onDone={action.keepsMenuOpen ? undefined : close}
-          />
-        ))
-    : undefined;
-
   return (
     <div className="full">
       <Masthead
@@ -1244,33 +984,11 @@ export function ArtifactFull({
         onHome={onHome}
         onProfile={onProfile}
         onOpenArtifact={onOpenArtifact}
-        menu={menu}
-        notice={
-          notice
-            ? {
-                message: notice.message,
-                onSelect: () => {
-                  setNotice(null);
-                  setPanelOpen(true);
-                  if (notice.commentId) revealComment(notice.commentId);
-                },
-              }
-            : null
-        }
+        menu={artifact ? headerMenu([...actions, commentsAction, searchAction]) : undefined}
+        notice={noticeFor(notice, openNotice)}
         alert={
           newVersion
-            ? {
-                message: "A new version is available.",
-                action: "Refresh",
-                onAction: () => {
-                  setNewVersion(false);
-                  setComparing(null);
-                  setViewedVersionId(null);
-                  setFrameKey((key) => key + 1);
-                  shownVersion.current = newestVersion.current;
-                  recordVisit();
-                },
-              }
+            ? { message: "A new version is available.", action: "Refresh", onAction: refresh }
             : null
         }
       >
