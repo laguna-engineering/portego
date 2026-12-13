@@ -39,3 +39,6 @@ playwright-report/
 
 # Docker Compose configuration with secrets
 deploy/docker/portego.env
+
+# Archify analysis output
+.archify/
