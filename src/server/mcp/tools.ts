@@ -202,10 +202,31 @@ function asJson(value: unknown) {
   };
 }
 
+type Viewer = { userId: ToolContext["userId"] };
+
 export function registerArtifactTools(server: McpServer, context: ToolContext): void {
   const viewer = { userId: context.userId };
   // A deployment without private artifacts does not offer them to agents.
   const privateArtifacts = context.service.privateArtifacts;
+  registerListTools(server, context, viewer, privateArtifacts);
+  registerSearchTools(server, context, viewer);
+  registerArtifactDetailTools(server, context, viewer);
+  registerUploadTools(server, context, privateArtifacts);
+  registerStatusTools(server, context, privateArtifacts);
+  registerCommentTools(server, context, viewer);
+  registerEntryTools(server, context, viewer);
+  registerFolderTools(server, context);
+  registerTagTools(server, context, viewer);
+  registerMarkdownTools(server, context, viewer);
+  if (context.feedback) registerFeedbackTools(server, context, context.feedback);
+}
+
+function registerListTools(
+  server: McpServer,
+  context: ToolContext,
+  viewer: Viewer,
+  privateArtifacts: boolean,
+): void {
   server.registerTool(
     "list_artifacts",
     {
@@ -271,7 +292,9 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+function registerSearchTools(server: McpServer, context: ToolContext, viewer: Viewer): void {
   server.registerTool(
     "search_artifacts",
     {
@@ -357,7 +380,13 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+function registerArtifactDetailTools(
+  server: McpServer,
+  context: ToolContext,
+  viewer: Viewer,
+): void {
   server.registerTool(
     "get_artifact_metadata",
     {
@@ -444,7 +473,24 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+/** The stored document of an upload: the HTML when given, the Markdown otherwise. */
+function uploadContent(html?: string, markdown?: string, filename?: string) {
+  const isMarkdown = html === undefined;
+  return {
+    bytes: new TextEncoder().encode(html ?? markdown ?? ""),
+    contentType: isMarkdown ? ("markdown" as const) : ("html" as const),
+    markdown: isMarkdown ? null : (markdown ?? null),
+    filename: filename ?? (isMarkdown ? "artifact.md" : "artifact.html"),
+  };
+}
+
+function registerUploadTools(
+  server: McpServer,
+  context: ToolContext,
+  privateArtifacts: boolean,
+): void {
   server.registerTool(
     "upload_artifact",
     {
@@ -539,14 +585,10 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
         if (html === undefined && markdown === undefined) {
           throw new ServiceError("INVALID_INPUT", "Give html, markdown, or both.");
         }
-        const isMarkdown = html === undefined;
         const { artifact, newArtifact } = await context.service.upload({
-          bytes: new TextEncoder().encode(html ?? markdown ?? ""),
-          contentType: isMarkdown ? "markdown" : "html",
-          markdown: isMarkdown ? null : (markdown ?? null),
+          ...uploadContent(html, markdown, filename),
           title,
           description: description ?? null,
-          filename: filename ?? (isMarkdown ? "artifact.md" : "artifact.html"),
           artifactId: artifactId ?? null,
           allowDuplicateTitle: allowDuplicateTitle ?? false,
           ...(folderId === undefined ? {} : { folderId }),
@@ -612,7 +654,13 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       });
     },
   );
+}
 
+function registerStatusTools(
+  server: McpServer,
+  context: ToolContext,
+  privateArtifacts: boolean,
+): void {
   server.registerTool(
     "set_artifact_status",
     {
@@ -672,7 +720,9 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       },
     );
   }
+}
 
+function registerCommentTools(server: McpServer, context: ToolContext, viewer: Viewer): void {
   server.registerTool(
     "list_artifact_comments",
     {
@@ -852,7 +902,9 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+function registerEntryTools(server: McpServer, context: ToolContext, viewer: Viewer): void {
   const entryShape = {
     key: z.string(),
     value: z.unknown(),
@@ -939,7 +991,9 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+function registerFolderTools(server: McpServer, context: ToolContext): void {
   server.registerTool(
     "list_folders",
     {
@@ -1037,7 +1091,9 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+function registerTagTools(server: McpServer, context: ToolContext, viewer: Viewer): void {
   server.registerTool(
     "list_tags",
     {
@@ -1143,7 +1199,9 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
+}
 
+function registerMarkdownTools(server: McpServer, context: ToolContext, viewer: Viewer): void {
   server.registerTool(
     "get_artifact_markdown",
     {
@@ -1183,8 +1241,6 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
       }
     },
   );
-
-  if (context.feedback) registerFeedbackTools(server, context, context.feedback);
 }
 
 const feedbackShape = {

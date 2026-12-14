@@ -1,6 +1,5 @@
 import type { Database } from "bun:sqlite";
 import type { Reader } from "../access/reader.ts";
-import { ROOT_FOLDER_ID } from "./artifacts.ts";
 import {
   foldersReadableBy,
   READABLE,
@@ -9,6 +8,9 @@ import {
   TAG_SEEN,
   tagSeenBy,
 } from "./readable.ts";
+
+/** The `folderId` filter value for artifacts filed in no folder. */
+export const ROOT_FOLDER_ID = "root";
 
 /** The most words a query uses. The rest are ignored. */
 const MAX_QUERY_WORDS = 8;
