@@ -26,6 +26,8 @@ import { NotAdmin, ServiceAccountApproval, ServiceAccountList } from "./ServiceA
 import { SharedArtifact } from "./SharedArtifact.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { InvitationList, TeamList } from "./Teams.tsx";
+import { Trash } from "./Trash.tsx";
+import { type Undo, UndoBar } from "./UndoBar.tsx";
 import { UploadDialog } from "./UploadDialog.tsx";
 
 type State =
@@ -98,6 +100,14 @@ export function App() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Each delete gets its own bar, with its own time, even with the same message.
+  const [undo, setUndo] = useState<{ undo: Undo; at: number } | null>(null);
+  const showUndo = useCallback((next: Undo) => setUndo({ undo: next, at: performance.now() }), []);
+  const closeUndo = useCallback(() => setUndo(null), []);
+  // The artifact view has no bar, so one left from before would come back late.
+  useEffect(() => {
+    if (route.name === "artifact") setUndo(null);
+  }, [route.name]);
   // Read before the effect below removes it from the URL.
   const [arrivedWithError] = useState(() =>
     new URLSearchParams(window.location.search).has("error"),
@@ -241,6 +251,7 @@ export function App() {
       onProfile={() => navigate("/profile")}
       onProfilePage={route.name === "profile"}
       onOpenArtifact={(id, target) => navigate(artifactPath(id, target))}
+      onOpenTrash={() => navigate("/trash")}
       menu={
         route.name === "gallery"
           ? (close) => (
@@ -293,6 +304,11 @@ export function App() {
         onOpenGallery={(filters) => navigate(galleryPath(filters))}
         onOpenArtifact={(id, target) => navigate(artifactPath(id, target))}
         onProfile={() => navigate("/profile")}
+        onOpenTrash={() => navigate("/trash")}
+        onDeleted={(deleted, folderId) => {
+          showUndo(deleted);
+          navigate(galleryPath({ folderId: folderId ?? ROOT_FOLDER_ID }));
+        }}
       />
     );
   }
@@ -304,7 +320,22 @@ export function App() {
     <>
       {masthead}
 
-      <main className={route.name === "gallery" ? "shell wide" : "shell"}>
+      <main className={route.name === "gallery" || route.name === "trash" ? "shell wide" : "shell"}>
+        {route.name === "trash" ? (
+          <div className="library-layout">
+            <Library
+              folderId={null}
+              tagIds={[]}
+              onFilter={(filters) => navigate(galleryPath(filters))}
+              guest={guest}
+              trashOpen
+              onOpenTrash={() => navigate("/trash")}
+              onDeleted={showUndo}
+            />
+            <Trash />
+          </div>
+        ) : null}
+
         {route.name === "gallery" ? (
           <div className="library-layout">
             <Library
@@ -312,6 +343,8 @@ export function App() {
               tagIds={route.tagIds}
               onFilter={(filters) => navigate(galleryPath({ ...route, ...filters }))}
               guest={guest}
+              onOpenTrash={() => navigate("/trash")}
+              onDeleted={showUndo}
             />
             <Gallery
               filters={route}
@@ -322,6 +355,7 @@ export function App() {
               }
               onOpen={(id) => navigate(artifactPath(id))}
               onUpload={() => setUploading(true)}
+              onDeleted={showUndo}
             />
           </div>
         ) : null}
@@ -418,6 +452,18 @@ export function App() {
             setUploading(false);
             navigate(artifactPath(artifact.id));
           }}
+        />
+      ) : null}
+
+      {undo ? (
+        <UndoBar
+          key={undo.at}
+          undo={undo.undo}
+          onOpenTrash={() => {
+            setUndo(null);
+            navigate("/trash");
+          }}
+          onDone={closeUndo}
         />
       ) : null}
     </>

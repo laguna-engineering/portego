@@ -643,6 +643,74 @@ export function renameFolder(id: string, name: string): Promise<Folder> {
   }).then((body) => body.folder);
 }
 
+/** What deleting a folder would take, counted as the caller sees it. */
+export type FolderDeletion = {
+  folderCount: number;
+  artifactCount: number;
+  /** Of `artifactCount`, the ones someone else made. */
+  othersArtifactCount: number;
+};
+
+export function fetchFolderDeletion(id: string): Promise<FolderDeletion> {
+  return request<FolderDeletion>(`/api/folders/${encodeURIComponent(id)}/deletion`);
+}
+
+/**
+ * Moves the folder, its subfolders and the artifacts in them to the trash.
+ * Other people's private artifacts go to their creator's Home instead.
+ */
+export function deleteFolder(id: string): Promise<void> {
+  return request<void>(`/api/folders/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Moves the artifacts to the trash, as one delete. */
+export function deleteArtifacts(ids: string[]): Promise<void> {
+  return request<void>("/api/trash/artifacts", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+}
+
+export type TrashFolder = {
+  id: string;
+  name: string;
+  /** Null at the top level, or when the reader cannot read the folder it was in. */
+  parentName: string | null;
+  folderCount: number;
+  artifactCount: number;
+  trashedAt: string;
+  trashedByName: string;
+};
+
+export type TrashArtifact = {
+  id: string;
+  title: string;
+  /** Null in Home, or when the reader cannot read the folder it was in. */
+  folderName: string | null;
+  trashedAt: string;
+  trashedByName: string;
+};
+
+export function fetchTrash(): Promise<{ folders: TrashFolder[]; artifacts: TrashArtifact[] }> {
+  return request("/api/trash");
+}
+
+/** Restores the folder with what was deleted together with it. */
+export function restoreFolder(id: string): Promise<void> {
+  return request<void>(`/api/trash/folders/${encodeURIComponent(id)}/restore`, {
+    method: "POST",
+  });
+}
+
+export function restoreArtifacts(ids: string[]): Promise<void> {
+  return request<void>("/api/trash/artifacts/restore", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+}
+
 export function createTag(name: string): Promise<Tag> {
   return request<{ tag: Tag }>("/api/tags", {
     method: "POST",

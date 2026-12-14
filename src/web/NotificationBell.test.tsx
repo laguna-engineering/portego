@@ -227,6 +227,32 @@ describe("list", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  test("sends a delete to the trash, since the artifact's page no longer opens, and a restore to the artifact", async () => {
+    stubServer({
+      items: [
+        item({ id: "r", kind: "trash.changed", change: "restored", count: 1 }),
+        item({ id: "t", kind: "trash.changed", change: "trashed", count: 3 }),
+      ],
+      readAt: READ,
+    });
+    const opened: string[] = [];
+    render(
+      <NotificationBell
+        onOpenArtifact={(id) => opened.push(id)}
+        onOpenTrash={() => opened.push("trash")}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, unread" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "B Person deleted Plan and 2 other artifacts" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "B Person restored Plan from the trash" }),
+    );
+    expect(opened).toEqual(["trash", "artifact-1"]);
+  });
+
   test("opening it clears the dot and tells the server", async () => {
     const server = stubServer({ items: [item({ kind: "artifact.created" })], readAt: READ });
     renderBell();

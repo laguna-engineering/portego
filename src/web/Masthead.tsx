@@ -15,6 +15,8 @@ export type MastheadProps = {
   onProfilePage?: boolean;
   /** Opens an artifact picked from the notifications, on the version or comment it is about. */
   onOpenArtifact: (id: string, target?: ArtifactTarget) => void;
+  /** Opens the trash, for a notification about a deleted artifact. */
+  onOpenTrash?: () => void;
   /** Sits between the wordmark and the account, for a page that has its own chrome. */
   children?: ReactNode;
   /** The page's rows in the phone menu, above the account. A row calls `close` to dismiss the menu. */
@@ -32,6 +34,7 @@ export function Masthead({
   onProfile,
   onProfilePage = false,
   onOpenArtifact,
+  onOpenTrash,
   children,
   menu,
   notice,
@@ -56,7 +59,7 @@ export function Masthead({
         <span className="wordmark-label" role="img" aria-label={appName()} />
       </button>
       {children}
-      <NotificationBell onOpenArtifact={onOpenArtifact} />
+      <NotificationBell onOpenArtifact={onOpenArtifact} onOpenTrash={onOpenTrash} />
       {/* A phone has no room for the account or a page's controls, so there they are a menu. */}
       <button
         type="button"

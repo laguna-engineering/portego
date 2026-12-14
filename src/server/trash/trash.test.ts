@@ -291,6 +291,83 @@ describe("a deleted folder", () => {
   });
 });
 
+describe("the web app's view", () => {
+  test("previews a folder delete with what the person can see, never other people's private artifacts", async () => {
+    const reports = await createFolder("Reports");
+    const q3 = await createFolder("Q3", reports);
+    await upload(mine, { title: "Summary", folderId: q3 });
+    await upload(theirs, { title: "Notes", folderId: reports });
+    await upload(theirs, { title: "Budget", folderId: reports, visibility: "private" });
+
+    expect(await json(mine, `/api/folders/${reports}/deletion`)).toEqual({
+      folderCount: 1,
+      artifactCount: 2,
+      othersArtifactCount: 1,
+    });
+  });
+
+  test("lists a deleted folder with where it was and what went with it", async () => {
+    const research = await createFolder("Research");
+    const reports = await createFolder("Reports", research);
+    await createFolder("Q3", reports);
+    await upload(mine, { title: "Summary", folderId: reports });
+    const memo = await upload(mine, { title: "Memo", folderId: research });
+    await remove(mine, `/api/artifacts/${memo}`);
+    await remove(mine, `/api/folders/${reports}`);
+
+    expect(await trash(mine)).toMatchObject({
+      folders: [{ name: "Reports", parentName: "Research", folderCount: 1, artifactCount: 1 }],
+      artifacts: [{ title: "Memo", folderName: "Research" }],
+    });
+  });
+
+  test("counts in a deleted folder only what each reader could read", async () => {
+    const reports = await createFolder("Reports");
+    await upload(mine, { title: "Summary", folderId: reports });
+    await upload(mine, { title: "Diary", folderId: reports, visibility: "private" });
+    await remove(mine, `/api/folders/${reports}`);
+
+    expect((await trash(mine)).folders).toMatchObject([{ name: "Reports", artifactCount: 2 }]);
+    expect((await trash(theirs)).folders).toMatchObject([{ name: "Reports", artifactCount: 1 }]);
+  });
+
+  test("deletes and restores several artifacts as one change", async () => {
+    const one = await upload(mine, { title: "One" });
+    const two = await upload(mine, { title: "Two" });
+    const body = { ids: [one, two] };
+    expect((await call(theirs, "/api/trash/artifacts", { method: "POST", body })).status).toBe(204);
+    expect(await titles(mine)).toEqual([]);
+    expect(
+      (await call(theirs, "/api/trash/artifacts/restore", { method: "POST", body })).status,
+    ).toBe(204);
+    expect(await titles(mine)).toEqual(["One", "Two"]);
+
+    const feed = await json<{ items: { kind: string; change?: string; count?: number }[] }>(
+      mine,
+      "/api/activity",
+    );
+    expect(
+      feed.items
+        .filter((item) => item.kind === "trash.changed")
+        .map((item) => [item.change, item.count]),
+    ).toEqual([
+      ["restored", 2],
+      ["trashed", 2],
+    ]);
+  });
+
+  test("deletes none of several artifacts when one of them cannot be read", async () => {
+    const one = await upload(mine, { title: "One" });
+    const diary = await upload(mine, { title: "Diary", visibility: "private" });
+    const res = await call(theirs, "/api/trash/artifacts", {
+      method: "POST",
+      body: { ids: [one, diary] },
+    });
+    expect(res.status).toBe(403);
+    expect(await titles(mine)).toEqual(["Diary", "One"]);
+  });
+});
+
 describe("agents", () => {
   let live: LiveTestServer;
 

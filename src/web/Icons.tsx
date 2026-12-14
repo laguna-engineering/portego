@@ -230,6 +230,18 @@ export function FolderIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+export function TrashIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Icon width={size} height={size}>
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M19 6l-1 14H6L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </Icon>
+  );
+}
+
 export function HomeIcon({ size = 16 }: { size?: number }) {
   return (
     <Icon width={size} height={size}>

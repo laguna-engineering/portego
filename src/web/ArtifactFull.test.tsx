@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ArtifactFull, type ArtifactFullProps } from "./ArtifactFull.tsx";
 import type { ArtifactVersion, Comment } from "./api.ts";
 import { artifact, restoreFetch, StubEventSource, stubFetch, stubFetchWith } from "./testing.ts";
+import type { Undo } from "./UndoBar.tsx";
 
 afterEach(restoreFetch);
 beforeEach(() => StubEventSource.install());
@@ -206,6 +207,34 @@ describe("actions", () => {
     expect(screen.getByRole("button", { name: "Restore" })).toBeDefined();
     expect(sent).toEqual([
       { path: "/api/artifacts/artifact-1/archived", method: "PATCH", body: { archived: true } },
+    ]);
+  });
+
+  test("deletes the artifact after asking and hands the page an undo and the folder it was in", async () => {
+    const sent: { path: string; body: unknown }[] = [];
+    const filed = artifact({ folder: { id: "lampo", name: "Lampo", parentId: null } });
+    stubFetch((path, init) => {
+      if (init?.method === "POST" && path.startsWith("/api/trash/")) {
+        sent.push({ path, body: JSON.parse(String(init.body)) });
+        return { body: {} };
+      }
+      if (path === "/api/artifacts/artifact-1") return { body: { artifact: filed } };
+      return answer(path);
+    });
+    const deleted: [Undo, string | null][] = [];
+    renderFull({ onDeleted: (undo, folderId) => deleted.push([undo, folderId]) });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: `Delete ${filed.title}` });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+
+    await waitFor(() => expect(deleted).toHaveLength(1));
+    expect(deleted[0]?.[0].message).toBe(`${filed.title} moved to the trash.`);
+    expect(deleted[0]?.[1]).toBe("lampo");
+    await deleted[0]?.[0].undo();
+    expect(sent).toEqual([
+      { path: "/api/trash/artifacts", body: { ids: ["artifact-1"] } },
+      { path: "/api/trash/artifacts/restore", body: { ids: ["artifact-1"] } },
     ]);
   });
 

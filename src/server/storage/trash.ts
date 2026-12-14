@@ -24,6 +24,14 @@ export type TrashedArtifact = {
   trashBatch: string;
 };
 
+/** What decides who reads an artifact, for counting what a reader could see. */
+export type ArtifactAccess = {
+  id: string;
+  visibility: ArtifactVisibility;
+  createdBy: string;
+  folderId: string | null;
+};
+
 /** What one delete trashed. */
 export type TrashResult = {
   batch: string;
@@ -37,13 +45,18 @@ export type TrashStore = {
   /** The live folder and every live folder under it, parents first. */
   liveSubtree: (folderId: string) => { id: string; parentId: string | null }[];
   /** Live artifacts filed in the folders. */
-  liveArtifactIds: (folderIds: string[]) => string[];
+  liveArtifacts: (folderIds: string[]) => ArtifactAccess[];
+  /** The artifacts, live or trashed, that exist. */
+  artifactAccess: (ids: string[]) => ArtifactAccess[];
+  /** A folder's name, live or trashed. */
+  folderName: (id: string) => string | null;
   /**
    * Trashes a live folder, its live subfolders and the artifacts in them, as
    * one batch. Private artifacts that `actorId` did not create go to Home.
    */
   trashFolder: (input: TrashInput & { folderId: string }) => TrashResult;
-  trashArtifact: (input: TrashInput & { artifactId: string }) => TrashResult;
+  /** Trashes live artifacts as one batch. */
+  trashArtifacts: (input: TrashInput & { artifactIds: string[] }) => TrashResult;
   folder: (id: string) => TrashedFolder | null;
   artifact: (id: string) => TrashedArtifact | null;
   /**
@@ -54,7 +67,10 @@ export type TrashStore = {
     folderIds: string[];
     artifactIds: string[];
   };
-  restoreArtifact: (input: TrashInput & { artifactId: string; folderId: string | null }) => void;
+  /** Restores artifacts as one batch, each into its `folderId`. */
+  restoreArtifacts: (
+    input: TrashInput & { artifacts: { artifactId: string; folderId: string | null }[] },
+  ) => void;
   /**
    * What a person sees in the trash: folders and artifacts that were not
    * trashed with the folder above them, newest first.
@@ -170,16 +186,30 @@ export function createTrashStore(database: Database): TrashStore {
     liveSubtree,
     batchContents,
 
-    liveArtifactIds(folderIds) {
-      return (
-        database
-          .query(
-            `select id from artifacts
-             where folderId in (select value from json_each(?)) and trashedAt is null
-             order by id`,
-          )
-          .all(JSON.stringify(folderIds)) as { id: string }[]
-      ).map((row) => row.id);
+    liveArtifacts(folderIds) {
+      return database
+        .query(
+          `select id, visibility, createdBy, folderId from artifacts
+           where folderId in (select value from json_each(?)) and trashedAt is null
+           order by id`,
+        )
+        .all(JSON.stringify(folderIds)) as ArtifactAccess[];
+    },
+
+    artifactAccess(ids) {
+      return database
+        .query(
+          `select id, visibility, createdBy, folderId from artifacts
+           where id in (select value from json_each(?)) order by id`,
+        )
+        .all(JSON.stringify(ids)) as ArtifactAccess[];
+    },
+
+    folderName(id) {
+      const row = database.query("select name from folders where id = ?").get(id) as {
+        name: string;
+      } | null;
+      return row?.name ?? null;
     },
 
     trashFolder(input) {
@@ -220,10 +250,10 @@ export function createTrashStore(database: Database): TrashStore {
       })();
     },
 
-    trashArtifact(input) {
+    trashArtifacts(input) {
       const batch = Bun.randomUUIDv7();
-      database.transaction(() => trashArtifacts([input.artifactId], batch, input))();
-      return { batch, folderIds: [], artifactIds: [input.artifactId], unfiledIds: [] };
+      database.transaction(() => trashArtifacts(input.artifactIds, batch, input))();
+      return { batch, folderIds: [], artifactIds: input.artifactIds, unfiledIds: [] };
     },
 
     folder(id) {
@@ -267,16 +297,18 @@ export function createTrashStore(database: Database): TrashStore {
       })();
     },
 
-    restoreArtifact(input) {
-      const { artifactId, folderId, now } = input;
+    restoreArtifacts(input) {
+      const batch = Bun.randomUUIDv7();
       database.transaction(() => {
-        database
-          .query(
-            `update artifacts set folderId = ?, trashedAt = null, trashedBy = null,
-               trashBatch = null, updatedAt = ? where id = ?`,
-          )
-          .run(folderId, now, artifactId);
-        recordChange(artifactId, "restored", Bun.randomUUIDv7(), input);
+        for (const { artifactId, folderId } of input.artifacts) {
+          database
+            .query(
+              `update artifacts set folderId = ?, trashedAt = null, trashedBy = null,
+                 trashBatch = null, updatedAt = ? where id = ?`,
+            )
+            .run(folderId, input.now, artifactId);
+          recordChange(artifactId, "restored", batch, input);
+        }
       })();
     },
 

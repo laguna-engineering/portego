@@ -1126,7 +1126,7 @@ function registerTrashTools(server: McpServer, context: ToolContext): void {
     async ({ id }) => {
       requireWriteScope(context, "not delete them");
       try {
-        context.trash.trashArtifact(id, context.userId);
+        context.trash.trashArtifacts([id], context.userId);
         return asJson({ deleted: true });
       } catch (error) {
         return refuse(error);
@@ -1202,7 +1202,7 @@ function registerTrashTools(server: McpServer, context: ToolContext): void {
     async ({ id }) => {
       requireWriteScope(context, "not change them");
       try {
-        context.trash.restoreArtifact(id, context.userId);
+        context.trash.restoreArtifacts([id], context.userId);
         return asJson({ restored: true });
       } catch (error) {
         return refuse(error);

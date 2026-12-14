@@ -14,6 +14,7 @@ import type { Folder, Tag } from "./api.ts";
 import { FOLDER_DRAG_TYPE, Library } from "./Library.tsx";
 import { ROOT_FOLDER_ID } from "./router.ts";
 import { restoreFetch, StubEventSource, stubFetch } from "./testing.ts";
+import type { Undo } from "./UndoBar.tsx";
 
 afterEach(restoreFetch);
 beforeEach(() => {
@@ -44,6 +45,7 @@ function renderLibrary(
     folderId?: string | null;
     tagIds?: string[];
     onFilter?: (filters: Filter) => void;
+    onDeleted?: (undo: Undo) => void;
   } = {},
 ) {
   return render(
@@ -51,6 +53,7 @@ function renderLibrary(
       folderId={options.folderId ?? null}
       tagIds={options.tagIds ?? []}
       onFilter={options.onFilter ?? (() => {})}
+      {...(options.onDeleted ? { onDeleted: options.onDeleted } : {})}
     />,
   );
 }
@@ -585,9 +588,10 @@ describe("dropping artifacts and folders", () => {
 describe("folder actions", () => {
   type Sent = { method: string; path: string; body?: unknown };
 
-  /** Serves a folder list that follows each rename, create and move, and records them. */
+  /** Serves a folder list that follows each rename, create, move, delete and restore, and records them. */
   function stubActions(start: Folder[], refuse?: string) {
     let folders = [...start];
+    let trashed: Folder[] = [];
     const sent: Sent[] = [];
     stubFetch((path, init) => {
       const method = init?.method ?? "GET";
@@ -608,6 +612,34 @@ describe("folder actions", () => {
             : other,
         );
         return { body: { folder: folders.find((other) => other.id === id) } };
+      }
+      const under = (rootId: string): Folder[] => {
+        const subtree = folders.filter((other) => other.id === rootId);
+        for (const each of subtree)
+          subtree.push(...folders.filter((other) => other.parentId === each.id));
+        return subtree;
+      };
+      const deletion = path.match(/^\/api\/folders\/([^/]+)\/deletion$/)?.[1];
+      if (deletion) {
+        const subtree = under(deletion);
+        return {
+          body: {
+            folderCount: subtree.length - 1,
+            artifactCount: subtree.reduce((sum, each) => sum + each.artifactCount, 0),
+            othersArtifactCount: 1,
+          },
+        };
+      }
+      if (id && method === "DELETE") {
+        trashed.push(...under(id));
+        folders = folders.filter((other) => !trashed.includes(other));
+        return { body: {} };
+      }
+      const restored = path.match(/^\/api\/trash\/folders\/([^/]+)\/restore$/)?.[1];
+      if (restored) {
+        folders = [...folders, ...trashed];
+        trashed = [];
+        return { body: {} };
       }
       if (path === "/api/folders" && method === "POST") {
         const created = folder(`id-${body.name}`, body.name, body.parentId ?? null);
@@ -719,5 +751,90 @@ describe("folder actions", () => {
         { method: "PATCH", path: "/api/folders/launch", body: { parentId: null } },
       ]),
     );
+  });
+
+  test("asks before deleting, and counts what goes to the trash with the folder", async () => {
+    const sent = stubActions([
+      folder("lampo", "Lampo"),
+      folder("launch", "Launch", "lampo", 3),
+      folder("week-1", "Week 1", "launch", 2),
+    ]);
+    window.localStorage.setItem("portego.library-expanded", JSON.stringify(["lampo", "launch"]));
+    renderLibrary();
+
+    await userEvent.click(
+      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Delete Launch" });
+    await within(dialog).findByText("1 subfolder");
+    expect(within(dialog).getByText("5 artifacts, 1 of them by other people")).toBeDefined();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(sent).toEqual([]);
+
+    await userEvent.click(
+      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
+    );
+    await screen.findByText("1 subfolder");
+    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+
+    await waitFor(() => expect(folderNames()).toEqual(["Home", "Lampo"]));
+    expect(sent).toEqual([{ method: "DELETE", path: "/api/folders/launch" }]);
+  });
+
+  test("offers to undo a delete, which restores the folder from the trash", async () => {
+    const sent = stubActions([folder("lampo", "Lampo", null, 2)]);
+    const undos: Undo[] = [];
+    renderLibrary({ onDeleted: (undo) => undos.push(undo) });
+
+    await userEvent.click(
+      within(await openMenu("Lampo")).getByRole("button", { name: "Delete folder" }),
+    );
+    await screen.findByText("2 artifacts, 1 of them by other people");
+    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+    await waitFor(() => expect(undos).toHaveLength(1));
+    expect(undos[0]?.message).toBe("Lampo and 2 artifacts moved to the trash.");
+
+    await undos[0]?.undo();
+    expect(sent.at(-1)).toEqual({ method: "POST", path: "/api/trash/folders/lampo/restore" });
+  });
+
+  test("gives the focus to the folder that takes the contents, since the deleted row is gone", async () => {
+    stubActions([folder("lampo", "Lampo"), folder("launch", "Launch", "lampo")]);
+    window.localStorage.setItem("portego.library-expanded", JSON.stringify(["lampo"]));
+    renderLibrary();
+
+    await userEvent.click(
+      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
+    );
+    await screen.findByText("It is empty. It goes to the trash.");
+    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+    await waitFor(() => expect(folderNames()).toEqual(["Home", "Lampo"]));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Lampo/ }));
+
+    await userEvent.click(
+      within(await openMenu("Lampo")).getByRole("button", { name: "Delete folder" }),
+    );
+    await screen.findByText("It is empty. It goes to the trash.");
+    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+    await waitFor(() => expect(folderNames()).toEqual(["Home"]));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Home/ }));
+  });
+
+  test("moves the reader to the parent when the open folder goes with a deleted one", async () => {
+    stubActions([
+      folder("lampo", "Lampo"),
+      folder("launch", "Launch", "lampo"),
+      folder("week-1", "Week 1", "launch"),
+    ]);
+    const filters: Filter[] = [];
+    renderLibrary({ folderId: "week-1", onFilter: (filter) => filters.push(filter) });
+
+    await userEvent.click(
+      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
+    );
+    await screen.findByText("1 subfolder");
+    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+
+    await waitFor(() => expect(filters).toEqual([{ folderId: "lampo" }]));
   });
 });

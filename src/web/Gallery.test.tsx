@@ -5,6 +5,7 @@ import { ARTIFACT_DRAG_TYPE, LONG_PRESS_MS } from "./ArtifactCard.tsx";
 import { clearChangeMarks, Gallery } from "./Gallery.tsx";
 import type { GalleryFilters, GallerySort } from "./router.ts";
 import { artifact, restoreFetch, StubEventSource, stubFetch, stubFetchWith } from "./testing.ts";
+import type { Undo } from "./UndoBar.tsx";
 
 afterEach(() => {
   restoreFetch();
@@ -31,6 +32,7 @@ function renderGallery(
     tagIds?: string[];
     onFilter?: (filters: Partial<GalleryFilters>) => void;
     onOpen?: (id: string) => void;
+    onDeleted?: (undo: Undo) => void;
   } = {},
 ) {
   return render(
@@ -46,6 +48,7 @@ function renderGallery(
       onFilter={options.onFilter ?? (() => {})}
       onOpen={options.onOpen ?? (() => {})}
       onUpload={() => {}}
+      {...(options.onDeleted ? { onDeleted: options.onDeleted } : {})}
     />,
   );
 }
@@ -853,6 +856,39 @@ describe("selecting", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 50)));
 
     expect(screen.queryByRole("toolbar", { name: "Selected artifacts" })).toBeNull();
+  });
+
+  test("deletes the selected artifacts as one delete, after asking, and offers to undo it", async () => {
+    const items = ["Alpha", "Beta", "Gamma"].map((title) =>
+      artifact({ id: title.toLowerCase(), title }),
+    );
+    const sent: { path: string; body: unknown }[] = [];
+    stubFetch((path, init) => {
+      if (init?.method === "POST") {
+        sent.push({ path, body: JSON.parse(String(init.body)) });
+        return { body: {} };
+      }
+      return { body: { items, nextCursor: null } };
+    });
+    const undos: Undo[] = [];
+    renderGallery({ onDeleted: (undo) => undos.push(undo) });
+    await screen.findByText("Alpha");
+    await longPress("Alpha");
+    await userEvent.click(card("Gamma"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete 2 artifacts" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete 2 artifacts" }));
+
+    await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull());
+    expect(screen.queryByText("Gamma")).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Selected artifacts" })).toBeNull();
+    expect(undos.map((undo) => undo.message)).toEqual(["2 artifacts moved to the trash."]);
+    await undos[0]?.undo();
+    expect(sent).toEqual([
+      { path: "/api/trash/artifacts", body: { ids: ["alpha", "gamma"] } },
+      { path: "/api/trash/artifacts/restore", body: { ids: ["alpha", "gamma"] } },
+    ]);
   });
 
   test("Escape and the clear button end the selection", async () => {

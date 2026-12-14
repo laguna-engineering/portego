@@ -499,6 +499,21 @@ describe("with teams on", () => {
     expect(await titles(cookies.outsider)).not.toContain("Contract draft");
   });
 
+  test("does not name to a guest the folder a deleted team folder was in", async () => {
+    const shared = await createFolder(cookies.admin, "Shared", open);
+    await restrict(legal, shared);
+    expect(
+      (await call(cookies.member, `/api/folders/${shared}`, { method: "DELETE" })).status,
+    ).toBe(204);
+    type Trash = { folders: { name: string; parentName: string | null }[] };
+    expect((await json<Trash>(cookies.member, "/api/trash")).folders).toMatchObject([
+      { name: "Shared", parentName: "Open" },
+    ]);
+    expect((await json<Trash>(cookies.guest, "/api/trash")).folders).toMatchObject([
+      { name: "Shared", parentName: null },
+    ]);
+  });
+
   // Home and the top level have no teams, so more people would read them there.
   test("nothing from a team's folder in the trash is restored outside it", async () => {
     const drafts = await createFolder(cookies.member, "Drafts", contracts);

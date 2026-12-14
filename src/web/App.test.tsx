@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { App } from "./App.tsx";
 import { artifact, restoreFetch, stubFetch, stubFetchWith } from "./testing.ts";
 
@@ -353,6 +354,40 @@ describe("signed in", () => {
     await screen.findByText("Sales chart");
     expect(requested.some((path) => path.includes("q=latency"))).toBe(true);
     expect((screen.getByLabelText("Search everything") as HTMLInputElement).value).toBe("latency");
+  });
+});
+
+describe("trash", () => {
+  test("opens at /trash beside the folders, with the Trash row marked", async () => {
+    window.history.replaceState(null, "", "/trash");
+    stubFetch((path) =>
+      path === "/api/trash" ? { body: { folders: [], artifacts: [] } } : signedIn(path),
+    );
+    render(<App />);
+
+    expect(await screen.findByText("The trash is empty.")).toBeDefined();
+    const row = await screen.findByRole("button", { name: "Trash" });
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "All artifacts" }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+  test("goes to the artifact's folder after a delete on its page, with the undo bar", async () => {
+    window.history.replaceState(null, "", "/a/artifact-1");
+    const filed = artifact({ folder: { id: "lampo", name: "Lampo", parentId: null } });
+    stubFetch((path, init) => {
+      if (init?.method === "POST") return { body: {} };
+      if (path === "/api/artifacts/artifact-1") return { body: { artifact: filed } };
+      return signedIn(path);
+    });
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete artifact" }));
+
+    expect(await screen.findByText(`${filed.title} moved to the trash.`)).toBeDefined();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDefined();
+    expect(window.location.pathname + window.location.search).toBe("/?folder=lampo");
   });
 });
 
