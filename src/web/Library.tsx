@@ -285,6 +285,10 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
     folder: Folder;
   } | null>(null);
   const menuOpener = useRef<HTMLButtonElement | null>(null);
+  // The deleted folder's row, and its actions button with it, leave the list,
+  // so the focus goes to the folder that takes its contents.
+  const [focusAfterDelete, setFocusAfterDelete] = useState<string | null>(null);
+  const folderList = useRef<HTMLUListElement>(null);
   const spring = useRef<{ folderId: string; timer: number } | null>(null);
   const hideButton = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
@@ -464,6 +468,15 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
 
   const closeDialog = useCallback(() => setDialog(null), []);
 
+  // Runs after the dialog has unmounted and given the focus back to its opener.
+  useEffect(() => {
+    if (!focusAfterDelete || dialog) return;
+    setFocusAfterDelete(null);
+    folderList.current
+      ?.querySelector<HTMLButtonElement>(`[data-folder-id="${focusAfterDelete}"]`)
+      ?.focus();
+  }, [focusAfterDelete, dialog]);
+
   /** The class for a folder button, by how the current drop relates to it. */
   function dropClass(id: string | null): string {
     if (!drop || drop.folderId !== id) return "library-folder";
@@ -518,6 +531,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
               </button>
 
               <ul
+                ref={folderList}
                 className="library-folders"
                 onDragOver={(event) => {
                   // The narrow gaps between rows keep the last target instead
@@ -549,6 +563,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                     type="button"
                     className={dropClass(null)}
                     aria-pressed={folderId === ROOT_FOLDER_ID}
+                    data-folder-id={ROOT_FOLDER_ID}
                     onClick={() => onFilter({ folderId: ROOT_FOLDER_ID })}
                   >
                     <HomeIcon size={13} />
@@ -595,6 +610,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                         type="button"
                         className={dropClass(folder.id)}
                         aria-pressed={folderId === folder.id}
+                        data-folder-id={folder.id}
                         onClick={() => onFilter({ folderId: folder.id })}
                         draggable
                         onDragStart={(event) => {
@@ -697,6 +713,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
             void refresh(true);
           }}
           onDeleted={() => {
+            setFocusAfterDelete(dialog.folder.parentId ?? ROOT_FOLDER_ID);
             if (folderId === dialog.folder.id)
               onFilter({ folderId: dialog.folder.parentId ?? ROOT_FOLDER_ID });
             void refresh(true);
