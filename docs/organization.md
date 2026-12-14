@@ -36,7 +36,7 @@ a folder reparents its child folders and moves artifacts filed directly in it
 to its parent. Deleting a root folder leaves those artifacts unfiled.
 
 In the app, the actions button on a folder's row in the sidebar renames the
-folder, creates a folder inside it, moves it to the top level, or deletes it.
+folder, creates a folder inside it, or moves it to the top level.
 The pencil button next to the open folder's name renames it too.
 
 Folder and tag rows record their creator and most recent editor. Assignments

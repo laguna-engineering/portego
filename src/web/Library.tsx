@@ -18,7 +18,7 @@ import {
   setFolderParent,
   type Tag,
 } from "./api.ts";
-import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
+import { NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
 import { type FolderRow, folderAncestors, visibleFolderRows } from "./folders.ts";
 import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, HomeIcon, MoreIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
@@ -180,7 +180,7 @@ function NewFolder({
   );
 }
 
-type FolderAction = "rename" | "new" | "top" | "delete";
+type FolderAction = "rename" | "new" | "top";
 
 /** The menu's width, 15rem in app.css, and a height that holds all four actions. */
 const MENU_WIDTH_PX = 240;
@@ -252,11 +252,6 @@ function FolderMenu({
             </button>
           ) : null}
         </div>
-        <div className="folder-menu-danger">
-          <button type="button" className="popover-option" onClick={() => onChoose("delete")}>
-            Delete folder
-          </button>
-        </div>
       </div>
     </>
   );
@@ -285,10 +280,6 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
     folder: Folder;
   } | null>(null);
   const menuOpener = useRef<HTMLButtonElement | null>(null);
-  // The deleted folder's row, and its actions button with it, leave the list,
-  // so the focus goes to the folder that takes its contents.
-  const [focusAfterDelete, setFocusAfterDelete] = useState<string | null>(null);
-  const folderList = useRef<HTMLUListElement>(null);
   const spring = useRef<{ folderId: string; timer: number } | null>(null);
   const hideButton = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
@@ -468,15 +459,6 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
 
   const closeDialog = useCallback(() => setDialog(null), []);
 
-  // Runs after the dialog has unmounted and given the focus back to its opener.
-  useEffect(() => {
-    if (!focusAfterDelete || dialog) return;
-    setFocusAfterDelete(null);
-    folderList.current
-      ?.querySelector<HTMLButtonElement>(`[data-folder-id="${focusAfterDelete}"]`)
-      ?.focus();
-  }, [focusAfterDelete, dialog]);
-
   /** The class for a folder button, by how the current drop relates to it. */
   function dropClass(id: string | null): string {
     if (!drop || drop.folderId !== id) return "library-folder";
@@ -531,7 +513,6 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
               </button>
 
               <ul
-                ref={folderList}
                 className="library-folders"
                 onDragOver={(event) => {
                   // The narrow gaps between rows keep the last target instead
@@ -563,7 +544,6 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                     type="button"
                     className={dropClass(null)}
                     aria-pressed={folderId === ROOT_FOLDER_ID}
-                    data-folder-id={ROOT_FOLDER_ID}
                     onClick={() => onFilter({ folderId: ROOT_FOLDER_ID })}
                   >
                     <HomeIcon size={13} />
@@ -610,7 +590,6 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                         type="button"
                         className={dropClass(folder.id)}
                         aria-pressed={folderId === folder.id}
-                        data-folder-id={folder.id}
                         onClick={() => onFilter({ folderId: folder.id })}
                         draggable
                         onDragStart={(event) => {
@@ -712,12 +691,6 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
             if (created?.parentId) expand([created.parentId], true);
             void refresh(true);
           }}
-          onDeleted={() => {
-            setFocusAfterDelete(dialog.folder.parentId ?? ROOT_FOLDER_ID);
-            if (folderId === dialog.folder.id)
-              onFilter({ folderId: dialog.folder.parentId ?? ROOT_FOLDER_ID });
-            void refresh(true);
-          }}
           onClose={closeDialog}
         />
       ) : null}
@@ -745,14 +718,12 @@ function FolderActionDialog({
   folder,
   folders,
   onDone,
-  onDeleted,
   onClose,
 }: {
   action: Exclude<FolderAction, "top">;
   folder: Folder;
   folders: Folder[];
   onDone: (created?: Folder) => void;
-  onDeleted: () => void;
   onClose: () => void;
 }) {
   const parent = folders.find((other) => other.id === folder.parentId) ?? null;
@@ -766,10 +737,5 @@ function FolderActionDialog({
       />
     );
   }
-  if (action === "new") {
-    return <NewFolderDialog parent={folder} onCreated={onDone} onClose={onClose} />;
-  }
-  return (
-    <DeleteFolderDialog folder={folder} parent={parent} onDeleted={onDeleted} onClose={onClose} />
-  );
+  return <NewFolderDialog parent={folder} onCreated={onDone} onClose={onClose} />;
 }

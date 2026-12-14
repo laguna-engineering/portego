@@ -2009,11 +2009,6 @@ button.danger {
   width: 15rem;
 }
 
-.folder-menu-danger {
-  border-top: 1px solid var(--line);
-  padding-top: 0.4rem;
-}
-
 /* On a wide window the header stays on one row whatever the fonts measure: the
    title and metadata give up room with an ellipsis instead of wrapping, so the
    masthead keeps its height. */
@@ -3102,10 +3097,6 @@ button.danger {
   border-color: var(--line);
   border-style: dashed;
   color: var(--ink);
-}
-
-.folder-menu-danger .popover-option {
-  color: var(--danger);
 }
 
 @media (max-width: 34rem) {

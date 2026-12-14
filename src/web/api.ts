@@ -643,11 +643,6 @@ export function renameFolder(id: string, name: string): Promise<Folder> {
   }).then((body) => body.folder);
 }
 
-/** Subfolders and artifacts filed in the folder move to its parent. */
-export function deleteFolder(id: string): Promise<void> {
-  return request<void>(`/api/folders/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
 export function createTag(name: string): Promise<Tag> {
   return request<{ tag: Tag }>("/api/tags", {
     method: "POST",

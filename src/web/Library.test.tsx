@@ -585,7 +585,7 @@ describe("dropping artifacts and folders", () => {
 describe("folder actions", () => {
   type Sent = { method: string; path: string; body?: unknown };
 
-  /** Serves a folder list that follows each rename, create, move and delete, and records them. */
+  /** Serves a folder list that follows each rename, create and move, and records them. */
   function stubActions(start: Folder[], refuse?: string) {
     let folders = [...start];
     const sent: Sent[] = [];
@@ -608,15 +608,6 @@ describe("folder actions", () => {
             : other,
         );
         return { body: { folder: folders.find((other) => other.id === id) } };
-      }
-      if (id && method === "DELETE") {
-        const gone = folders.find((other) => other.id === id);
-        folders = folders
-          .filter((other) => other.id !== id)
-          .map((other) =>
-            other.parentId === id ? { ...other, parentId: gone?.parentId ?? null } : other,
-          );
-        return { body: {} };
       }
       if (path === "/api/folders" && method === "POST") {
         const created = folder(`id-${body.name}`, body.name, body.parentId ?? null);
@@ -728,60 +719,5 @@ describe("folder actions", () => {
         { method: "PATCH", path: "/api/folders/launch", body: { parentId: null } },
       ]),
     );
-  });
-
-  test("asks before deleting, and says where the contents go", async () => {
-    const sent = stubActions([folder("lampo", "Lampo"), folder("launch", "Launch", "lampo")]);
-    window.localStorage.setItem("portego.library-expanded", JSON.stringify(["lampo"]));
-    renderLibrary();
-
-    await userEvent.click(
-      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
-    );
-    const dialog = screen.getByRole("dialog", { name: "Delete Launch" });
-    expect(dialog.textContent).toContain("Its subfolders and artifacts move to Lampo.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(sent).toEqual([]);
-
-    await userEvent.click(
-      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
-
-    await waitFor(() => expect(folderNames()).toEqual(["Home", "Lampo"]));
-    expect(sent).toEqual([{ method: "DELETE", path: "/api/folders/launch" }]);
-  });
-
-  test("gives the focus to the folder that takes the contents, since the deleted row is gone", async () => {
-    stubActions([folder("lampo", "Lampo"), folder("launch", "Launch", "lampo")]);
-    window.localStorage.setItem("portego.library-expanded", JSON.stringify(["lampo"]));
-    renderLibrary();
-
-    await userEvent.click(
-      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
-    await waitFor(() => expect(folderNames()).toEqual(["Home", "Lampo"]));
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Lampo/ }));
-
-    await userEvent.click(
-      within(await openMenu("Lampo")).getByRole("button", { name: "Delete folder" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
-    await waitFor(() => expect(folderNames()).toEqual(["Home"]));
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Home/ }));
-  });
-
-  test("moves the reader to the parent when the open folder is deleted", async () => {
-    stubActions([folder("lampo", "Lampo"), folder("launch", "Launch", "lampo")]);
-    const filters: Filter[] = [];
-    renderLibrary({ folderId: "launch", onFilter: (filter) => filters.push(filter) });
-
-    await userEvent.click(
-      within(await openMenu("Launch")).getByRole("button", { name: "Delete folder" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Delete folder" }));
-
-    await waitFor(() => expect(filters).toEqual([{ folderId: "lampo" }]));
   });
 });

@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { ApiError, createFolder, deleteFolder, type Folder, renameFolder } from "./api.ts";
+import { ApiError, createFolder, type Folder, renameFolder } from "./api.ts";
 import { useModal } from "./modal.ts";
 
 function useStableClose(onClose: () => void): () => void {
@@ -180,79 +180,5 @@ export function NewFolderDialog({
       onSubmit={async (name) => onCreated(await createFolder(name, parent.id))}
       onClose={onClose}
     />
-  );
-}
-
-export function DeleteFolderDialog({
-  folder,
-  parent,
-  onDeleted,
-  onClose,
-}: {
-  folder: Folder;
-  parent: Folder | null;
-  onDeleted: () => void;
-  onClose: () => void;
-}) {
-  const headingId = useId();
-  const dialog = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const close = useStableClose(onClose);
-
-  useModal(dialog, close);
-
-  async function confirm() {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await deleteFolder(folder.id);
-      onDeleted();
-      close();
-    } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Could not delete the folder.");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Overlay>
-      <div
-        className="dialog folder-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        ref={dialog}
-        tabIndex={-1}
-      >
-        <div className="dialog-header">
-          <h2 id={headingId}>Delete {folder.name}</h2>
-          <button type="button" onClick={close} aria-label="Close">
-            ×
-          </button>
-        </div>
-        <div className="folder-dialog-body">
-          <p>
-            {parent
-              ? `Its subfolders and artifacts move to ${parent.name}.`
-              : "Its subfolders move to the top level, and its artifacts to Home."}{" "}
-            Nothing in it is deleted.
-          </p>
-          {problem ? (
-            <p className="problem" role="alert">
-              {problem}
-            </p>
-          ) : null}
-          <div className="dialog-actions">
-            <button type="button" onClick={close} disabled={busy}>
-              Cancel
-            </button>
-            <button type="button" className="danger" disabled={busy} onClick={() => void confirm()}>
-              Delete folder
-            </button>
-          </div>
-        </div>
-      </div>
-    </Overlay>
   );
 }
