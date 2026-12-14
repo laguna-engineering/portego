@@ -8,7 +8,16 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { ApiError, createFolder, type Folder, renameFolder } from "./api.ts";
+import {
+  ApiError,
+  createFolder,
+  deleteArtifacts,
+  deleteFolder,
+  type Folder,
+  type FolderDeletion,
+  fetchFolderDeletion,
+  renameFolder,
+} from "./api.ts";
 import { useModal } from "./modal.ts";
 
 function useStableClose(onClose: () => void): () => void {
@@ -180,5 +189,204 @@ export function NewFolderDialog({
       onSubmit={async (name) => onCreated(await createFolder(name, parent.id))}
       onClose={onClose}
     />
+  );
+}
+
+function DeleteDialog({
+  title,
+  confirmLabel,
+  failure,
+  ready = true,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  confirmLabel: string;
+  failure: string;
+  /** False while what the dialog says is still loading. */
+  ready?: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  const dialog = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const close = useStableClose(onClose);
+
+  useModal(dialog, close);
+
+  async function confirm() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await onConfirm();
+      close();
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : failure);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Overlay>
+      <div
+        className="dialog folder-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        ref={dialog}
+        tabIndex={-1}
+      >
+        <div className="dialog-header">
+          <h2 id={headingId}>{title}</h2>
+          <button type="button" onClick={close} aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div className="folder-dialog-body">
+          {children}
+          {problem ? (
+            <p className="problem" role="alert">
+              {problem}
+            </p>
+          ) : null}
+          <div className="dialog-actions">
+            <button type="button" onClick={close} disabled={busy}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy || !ready}
+              onClick={() => void confirm()}
+            >
+              {confirmLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** Counts what goes to the trash with the folder, as far as the reader can see it. */
+export function DeleteFolderDialog({
+  folder,
+  onDeleted,
+  onClose,
+}: {
+  folder: Folder;
+  onDeleted: (deletion: FolderDeletion) => void;
+  onClose: () => void;
+}) {
+  const [preview, setPreview] = useState<FolderDeletion | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    fetchFolderDeletion(folder.id).then(
+      (loaded) => {
+        if (current) setPreview(loaded);
+      },
+      (error) => {
+        if (current)
+          setRefusal(error instanceof ApiError ? error.message : "Could not load the folder.");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [folder.id]);
+
+  const contents = preview
+    ? [
+        preview.folderCount > 0 ? plural(preview.folderCount, "subfolder", "subfolders") : null,
+        preview.artifactCount > 0
+          ? plural(preview.artifactCount, "artifact", "artifacts") +
+            (preview.othersArtifactCount > 0
+              ? `, ${preview.othersArtifactCount} of them by other people`
+              : "")
+          : null,
+      ].filter((line): line is string => line !== null)
+    : [];
+
+  return (
+    <DeleteDialog
+      title={`Delete ${folder.name}`}
+      confirmLabel="Delete folder"
+      failure="Could not delete the folder."
+      ready={preview !== null}
+      onConfirm={async () => {
+        await deleteFolder(folder.id);
+        if (preview) onDeleted(preview);
+      }}
+      onClose={onClose}
+    >
+      {refusal ? (
+        <p className="problem" role="alert">
+          {refusal}
+        </p>
+      ) : !preview ? (
+        <p>Counting what is in it…</p>
+      ) : contents.length === 0 ? (
+        <p>It is empty. It goes to the trash.</p>
+      ) : (
+        <>
+          <p>It goes to the trash with everything in it:</p>
+          <ul className="folder-dialog-list">
+            {contents.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="hint">
+        Anyone who could read them can restore them from the trash.
+        {preview && preview.othersArtifactCount > 0
+          ? " The people who made them see the delete in their activity."
+          : ""}
+      </p>
+    </DeleteDialog>
+  );
+}
+
+export function DeleteArtifactsDialog({
+  artifacts,
+  onDeleted,
+  onClose,
+}: {
+  artifacts: { id: string; title: string }[];
+  onDeleted: () => void;
+  onClose: () => void;
+}) {
+  const one = artifacts.length === 1 ? artifacts[0] : undefined;
+  return (
+    <DeleteDialog
+      title={one ? `Delete ${one.title}` : `Delete ${artifacts.length} artifacts`}
+      confirmLabel={one ? "Delete artifact" : `Delete ${artifacts.length} artifacts`}
+      failure={one ? "Could not delete the artifact." : "Could not delete the artifacts."}
+      onConfirm={async () => {
+        await deleteArtifacts(artifacts.map((artifact) => artifact.id));
+        onDeleted();
+      }}
+      onClose={onClose}
+    >
+      <p>
+        {one
+          ? "It goes to the trash, and its public link stops working."
+          : "They go to the trash, and their public links stop working."}
+      </p>
+      <p className="hint">
+        Anyone who could read {one ? "it" : "them"} can restore {one ? "it" : "them"} from the
+        trash.
+      </p>
+    </DeleteDialog>
   );
 }

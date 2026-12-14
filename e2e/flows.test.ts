@@ -177,6 +177,49 @@ describe("the whole flow in a browser", () => {
     await context.close();
   });
 
+  test("deletes a folder, takes it back with Undo, and restores it from the trash", async () => {
+    const filed = await uploadArtifact(app, {
+      title: "Filed in Drafts",
+      html: SELF_CONTAINED_ARTIFACT,
+    });
+    const session = await app.server.auth.api.getSession({
+      headers: new Headers({ cookie: await app.server.signIn() }),
+    });
+    const actorId = session?.user.id ?? "";
+    const folder = app.server.organization.createFolder({ name: "Drafts", actorId });
+    app.server.organization.setArtifactOrganization(filed, { folderId: folder.id, actorId });
+
+    const page = await (await app.signedIn()).newPage();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${app.server.origin}/?folder=all`);
+    await page.getByText("Filed in Drafts").waitFor();
+
+    const deleteDrafts = async () => {
+      await page.getByRole("button", { name: "Actions for Drafts" }).click();
+      await page.getByRole("button", { name: "Delete folder" }).click();
+      const dialog = page.getByRole("dialog", { name: "Delete Drafts" });
+      await dialog.getByText("1 artifact").waitFor();
+      await dialog.getByRole("button", { name: "Delete folder" }).click();
+      await page.getByText("Filed in Drafts").waitFor({ state: "detached" });
+    };
+
+    await deleteDrafts();
+    const bar = page.getByRole("status").filter({ hasText: "moved to the trash" });
+    expect(await bar.textContent()).toContain("Drafts and 1 artifact moved to the trash.");
+    await bar.getByRole("button", { name: "Undo" }).click();
+    await page.getByText("Filed in Drafts").waitFor();
+
+    await deleteDrafts();
+    await page.getByRole("button", { name: "Trash", exact: true }).click();
+    await page.waitForURL(`${app.server.origin}/trash`);
+    // A bookmark or a reload opens the trash too.
+    await page.reload();
+    await page.getByRole("button", { name: "Restore Drafts" }).click();
+    await page.getByText("The trash is empty.").waitFor();
+    await page.getByRole("button", { name: /^Drafts/ }).click();
+    await page.getByText("Filed in Drafts").waitFor();
+  });
+
   test("downloads the source as a file", async () => {
     const id = await uploadArtifact(app, {
       title: "Downloadable",

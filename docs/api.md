@@ -56,9 +56,12 @@ A guest gets `null` for every `email` field. The rules are in
 | `GET` | `/api/folders` | List the shared folder tree |
 | `POST` | `/api/folders` | Create a shared folder |
 | `PATCH` | `/api/folders/:id` | Rename or move a folder |
+| `GET` | `/api/folders/:id/deletion` | What deleting a folder would take, as the caller sees it |
 | `DELETE` | `/api/folders/:id` | Move a folder and what it holds to the trash |
 | `DELETE` | `/api/artifacts/:id` | Move an artifact to the trash |
 | `GET` | `/api/trash` | The deleted folders and artifacts the caller could read |
+| `POST` | `/api/trash/artifacts` | Move several artifacts to the trash as one delete |
+| `POST` | `/api/trash/artifacts/restore` | Restore several artifacts as one restore |
 | `POST` | `/api/trash/folders/:id/restore` | Restore a folder and what was deleted with it |
 | `POST` | `/api/trash/artifacts/:id/restore` | Restore an artifact |
 | `GET` | `/api/tags` | List shared tags |
@@ -313,9 +316,16 @@ be its own parent or descendant. Deleting one moves it, its subfolders, and the
 artifacts in them to the trash, except private artifacts someone else created,
 which are unfiled.
 
+`GET /api/folders/:id/deletion` returns `{ folderCount, artifactCount,
+othersArtifactCount }`: the subfolders and the artifacts that would go to the
+trash, counted as the caller sees them, so other people's private artifacts are
+left out. `POST /api/trash/artifacts` and `POST /api/trash/artifacts/restore`
+take `{ "ids": [...] }`, up to 200, and act on all of them or none.
+
 `GET /api/trash` returns `{ folders, artifacts }`. Each record has `trashedAt`,
-`trashedBy`, and `trashedByName`. A folder's contents are not listed apart from
-it. A restore answers `204`, or `INVALID_INPUT` when a live folder has the name
+`trashedBy`, and `trashedByName`. A folder has `parentName`, `folderCount` and
+`artifactCount`; an artifact has `folderName`. A name is null when the caller
+cannot read that folder. A folder's contents are not listed apart from it. A restore answers `204`, or `INVALID_INPUT` when a live folder has the name
 or when the item's folder, which has teams, is still in the trash.
 [organization.md](organization.md#changes) has every rule.
 

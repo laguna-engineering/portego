@@ -57,6 +57,8 @@ export type Route =
   | { name: "service-account-approval"; id: string }
   | { name: "teams" }
   | { name: "invitations" }
+  /** Deleted folders and artifacts the reader can restore. */
+  | { name: "trash" }
   | { name: "unknown" };
 
 /** Reads the current URL. These routes and their query parameters need no router library. */
@@ -83,6 +85,7 @@ export function readRoute(url: URL): Route {
   if (url.pathname === "/settings/service-accounts") return { name: "service-accounts" };
   if (url.pathname === "/settings/teams") return { name: "teams" };
   if (url.pathname === "/settings/invitations") return { name: "invitations" };
+  if (url.pathname === "/trash") return { name: "trash" };
   const approval = url.pathname.match(/^\/settings\/service-accounts\/approve\/([^/]+)\/?$/);
   if (approval?.[1]) {
     return { name: "service-account-approval", id: decodeURIComponent(approval[1]) };

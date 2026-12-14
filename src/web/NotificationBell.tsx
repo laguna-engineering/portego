@@ -168,8 +168,11 @@ function group(
  */
 export function NotificationBell({
   onOpenArtifact,
+  onOpenTrash,
 }: {
   onOpenArtifact: (id: string, target?: ArtifactTarget) => void;
+  /** Where a deleted artifact is, since its own page no longer opens. */
+  onOpenTrash?: () => void;
 }) {
   const [feed, setFeed] = useState<ActivityFeed | null>(null);
   const [everyone, setEveryone] = useState<ActivityItem[] | null>(null);
@@ -331,7 +334,13 @@ export function NotificationBell({
                       aria-label={`${item.actor.name} ${describe(item, count)}`}
                       onClick={() => {
                         setOpen(false);
-                        onOpenArtifact(item.artifact.id, targetOf(item));
+                        if (
+                          item.kind === "trash.changed" &&
+                          item.change === "trashed" &&
+                          onOpenTrash
+                        )
+                          onOpenTrash();
+                        else onOpenArtifact(item.artifact.id, targetOf(item));
                       }}
                     >
                       <RelativeTime iso={item.createdAt} />

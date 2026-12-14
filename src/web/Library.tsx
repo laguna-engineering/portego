@@ -12,17 +12,27 @@ import {
   ApiError,
   createFolder,
   type Folder,
+  type FolderDeletion,
   fetchFolderTree,
   fetchTags,
+  restoreFolder,
   setArtifactOrganization,
   setFolderParent,
   type Tag,
 } from "./api.ts";
-import { NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
+import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
 import { type FolderRow, folderAncestors, visibleFolderRows } from "./folders.ts";
-import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, HomeIcon, MoreIcon } from "./Icons.tsx";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  HomeIcon,
+  MoreIcon,
+  TrashIcon,
+} from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { ROOT_FOLDER_ID } from "./router.ts";
+import type { Undo } from "./UndoBar.tsx";
 
 export type LibraryProps = {
   /** A folder id, `ROOT_FOLDER_ID`, or `null` for all artifacts. */
@@ -31,6 +41,11 @@ export type LibraryProps = {
   onFilter: (filters: { folderId?: string | null; tagIds?: string[] }) => void;
   /** A guest creates folders only inside a team's folder. */
   guest?: boolean;
+  /** The trash is open in the gallery's place, so no folder is. */
+  trashOpen?: boolean;
+  onOpenTrash?: () => void;
+  /** A folder went to the trash. */
+  onDeleted?: (undo: Undo) => void;
 };
 
 /** Tags shown before "More…". Selected tags are always shown. */
@@ -180,7 +195,7 @@ function NewFolder({
   );
 }
 
-type FolderAction = "rename" | "new" | "top";
+type FolderAction = "rename" | "new" | "top" | "delete";
 
 /** The menu's width, 15rem in app.css, and a height that holds all four actions. */
 const MENU_WIDTH_PX = 240;
@@ -252,6 +267,11 @@ function FolderMenu({
             </button>
           ) : null}
         </div>
+        <div className="folder-menu-danger">
+          <button type="button" className="popover-option" onClick={() => onChoose("delete")}>
+            Delete folder
+          </button>
+        </div>
       </div>
     </>
   );
@@ -262,7 +282,17 @@ type Load =
   | { status: "ready"; folders: Folder[]; rootArtifactCount: number; tags: Tag[] }
   | { status: "error"; message: string };
 
-export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryProps) {
+export function Library({
+  folderId: filterFolderId,
+  tagIds,
+  onFilter,
+  guest = false,
+  trashOpen = false,
+  onOpenTrash,
+  onDeleted,
+}: LibraryProps) {
+  // Undefined matches no row, so nothing but the trash shows as open.
+  const folderId = trashOpen ? undefined : filterFolderId;
   const panelId = useId();
   const [open, setOpen] = useState(readOpen);
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -280,6 +310,10 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
     folder: Folder;
   } | null>(null);
   const menuOpener = useRef<HTMLButtonElement | null>(null);
+  // The deleted folder's row, and its actions button with it, leave the list,
+  // so the focus goes to the folder that takes its contents.
+  const [focusAfterDelete, setFocusAfterDelete] = useState<string | null>(null);
+  const folderList = useRef<HTMLUListElement>(null);
   const spring = useRef<{ folderId: string; timer: number } | null>(null);
   const hideButton = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
@@ -459,6 +493,15 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
 
   const closeDialog = useCallback(() => setDialog(null), []);
 
+  // Runs after the dialog has unmounted and given the focus back to its opener.
+  useEffect(() => {
+    if (!focusAfterDelete || dialog) return;
+    setFocusAfterDelete(null);
+    folderList.current
+      ?.querySelector<HTMLButtonElement>(`[data-folder-id="${focusAfterDelete}"]`)
+      ?.focus();
+  }, [focusAfterDelete, dialog]);
+
   /** The class for a folder button, by how the current drop relates to it. */
   function dropClass(id: string | null): string {
     if (!drop || drop.folderId !== id) return "library-folder";
@@ -513,6 +556,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
               </button>
 
               <ul
+                ref={folderList}
                 className="library-folders"
                 onDragOver={(event) => {
                   // The narrow gaps between rows keep the last target instead
@@ -544,6 +588,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                     type="button"
                     className={dropClass(null)}
                     aria-pressed={folderId === ROOT_FOLDER_ID}
+                    data-folder-id={ROOT_FOLDER_ID}
                     onClick={() => onFilter({ folderId: ROOT_FOLDER_ID })}
                   >
                     <HomeIcon size={13} />
@@ -590,6 +635,7 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                         type="button"
                         className={dropClass(folder.id)}
                         aria-pressed={folderId === folder.id}
+                        data-folder-id={folder.id}
                         onClick={() => onFilter({ folderId: folder.id })}
                         draggable
                         onDragStart={(event) => {
@@ -628,6 +674,22 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                   );
                 })}
               </ul>
+
+              {onOpenTrash ? (
+                <ul className="library-folders library-trash">
+                  <li>
+                    <button
+                      type="button"
+                      className="library-folder"
+                      aria-pressed={trashOpen}
+                      onClick={onOpenTrash}
+                    >
+                      <TrashIcon size={13} />
+                      <span className="library-folder-name">Trash</span>
+                    </button>
+                  </li>
+                </ul>
+              ) : null}
 
               {moveProblem ? (
                 <p className="problem" role="alert">
@@ -691,6 +753,26 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
             if (created?.parentId) expand([created.parentId], true);
             void refresh(true);
           }}
+          onDeleted={(deletion) => {
+            const deleted = dialog.folder;
+            const parentId = deleted.parentId ?? ROOT_FOLDER_ID;
+            setFocusAfterDelete(parentId);
+            // The open folder went with it when it is the deleted one or under it.
+            if (
+              folderId &&
+              (folderId === deleted.id ||
+                folderAncestors(folderId, folders ?? []).includes(deleted.id))
+            )
+              onFilter({ folderId: parentId });
+            void refresh(true);
+            onDeleted?.({
+              message:
+                deletion.artifactCount > 0
+                  ? `${deleted.name} and ${deletion.artifactCount} ${deletion.artifactCount === 1 ? "artifact" : "artifacts"} moved to the trash.`
+                  : `${deleted.name} moved to the trash.`,
+              undo: () => restoreFolder(deleted.id),
+            });
+          }}
           onClose={closeDialog}
         />
       ) : null}
@@ -718,12 +800,14 @@ function FolderActionDialog({
   folder,
   folders,
   onDone,
+  onDeleted,
   onClose,
 }: {
   action: Exclude<FolderAction, "top">;
   folder: Folder;
   folders: Folder[];
   onDone: (created?: Folder) => void;
+  onDeleted: (deletion: FolderDeletion) => void;
   onClose: () => void;
 }) {
   const parent = folders.find((other) => other.id === folder.parentId) ?? null;
@@ -737,5 +821,8 @@ function FolderActionDialog({
       />
     );
   }
-  return <NewFolderDialog parent={folder} onCreated={onDone} onClose={onClose} />;
+  if (action === "new") {
+    return <NewFolderDialog parent={folder} onCreated={onDone} onClose={onClose} />;
+  }
+  return <DeleteFolderDialog folder={folder} onDeleted={onDeleted} onClose={onClose} />;
 }

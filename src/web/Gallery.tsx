@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArtifactCard } from "./ArtifactCard.tsx";
-import { ApiError, type Artifact, fetchArtifacts, setArtifactStatus } from "./api.ts";
-import { CheckIcon, CloseIcon, FolderIcon, ReopenIcon, TagIcon } from "./Icons.tsx";
+import {
+  ApiError,
+  type Artifact,
+  fetchArtifacts,
+  restoreArtifacts,
+  setArtifactStatus,
+} from "./api.ts";
+import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
+import { CheckIcon, CloseIcon, FolderIcon, ReopenIcon, TagIcon, TrashIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { FolderPicker, TagPicker } from "./Organize.tsx";
 import { GALLERY_SORTS, type GalleryFilters, type GallerySort, ROOT_FOLDER_ID } from "./router.ts";
+import type { Undo } from "./UndoBar.tsx";
 import { FolderWatch } from "./Watch.tsx";
 
 export type GalleryProps = {
@@ -13,6 +21,8 @@ export type GalleryProps = {
   onFilter: (filters: Partial<GalleryFilters>, options?: { replace?: boolean }) => void;
   onOpen: (id: string) => void;
   onUpload: () => void;
+  /** Selected artifacts went to the trash. */
+  onDeleted?: (undo: Undo) => void;
 };
 
 const SORT_LABELS: Record<GallerySort, string> = {
@@ -79,7 +89,7 @@ function pageSize(gallery: HTMLElement | null): number {
   return Math.max(size, MIN_PAGE_SIZE);
 }
 
-export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
+export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: GalleryProps) {
   const { query, status, archived, sort, folderId } = filters;
   // The route builds a new array on every navigation. Ids have no commas, so
   // the joined string is a stable dependency.
@@ -98,6 +108,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
   const [organizing, setOrganizing] = useState<"folder" | "tags" | null>(null);
   const [changingStatus, setChangingStatus] = useState(false);
   const [statusProblem, setStatusProblem] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [marks, setMarks] = useState<ReadonlyMap<string, ChangeMark>>(() => new Map(changeMarks));
   const moved = useRef(false);
   const request = useRef(0);
@@ -186,17 +197,18 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
   useEffect(() => {
     if (selecting) return;
     setOrganizing(null);
+    setDeleting(false);
     setStatusProblem(null);
   }, [selecting]);
 
   useEffect(() => {
-    if (!selecting || organizing) return;
+    if (!selecting || organizing || deleting) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setSelectedIds([]);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [selecting, organizing]);
+  }, [selecting, organizing, deleting]);
 
   function toggleSelected(id: string) {
     setSelectedIds((current) =>
@@ -225,6 +237,21 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
     } finally {
       setChangingStatus(false);
     }
+  }
+
+  const closeDeleting = useCallback(() => setDeleting(false), []);
+
+  function deleted() {
+    const ids = selected.map((artifact) => artifact.id);
+    setItems((current) => current.filter((item) => !ids.includes(item.id)));
+    setSelectedIds([]);
+    onDeleted?.({
+      message:
+        ids.length === 1
+          ? `${selected[0]?.title} moved to the trash.`
+          : `${ids.length} artifacts moved to the trash.`,
+      undo: () => restoreArtifacts(ids),
+    });
   }
 
   function closeOrganizing() {
@@ -479,6 +506,17 @@ export function Gallery({ filters, onFilter, onOpen, onUpload }: GalleryProps) {
             {allSolved ? <ReopenIcon /> : <CheckIcon />}
             <span>{allSolved ? "Reopen" : "Mark solved"}</span>
           </button>
+          <button type="button" className="icon-button" onClick={() => setDeleting(true)}>
+            <TrashIcon />
+            <span>Delete</span>
+          </button>
+          {deleting ? (
+            <DeleteArtifactsDialog
+              artifacts={selected}
+              onDeleted={deleted}
+              onClose={closeDeleting}
+            />
+          ) : null}
           {organizing === "folder" ? (
             <FolderPicker
               artifacts={selected}

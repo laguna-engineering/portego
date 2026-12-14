@@ -47,8 +47,15 @@ its public link stops working, and its title can be reused. Its creator sees the
 delete and the restore in the activity feed, whatever they follow.
 
 In the app, the actions button on a folder's row in the sidebar renames the
-folder, creates a folder inside it, or moves it to the top level.
+folder, creates a folder inside it, moves it to the top level, or deletes it.
 The pencil button next to the open folder's name renames it too.
+
+The Delete folder dialog counts the subfolders and artifacts that go with the
+folder, as far as the person can see them. Artifacts are deleted from the
+gallery's selection bar or the artifact's own actions. After a delete, a bar at
+the bottom of the window offers Undo and a way to the trash. The Trash row at
+the end of the folder list opens the trash, where each item has a Restore
+button and a refused restore says what to do first.
 
 Folder and tag rows record their creator and most recent editor. Assignments
 record who applied tags. An organization change updates the artifact timestamp,

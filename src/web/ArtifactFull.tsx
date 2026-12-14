@@ -7,6 +7,7 @@ import {
   type Artifact,
   type ArtifactVersion,
   type CommentAnchor,
+  restoreArtifacts,
   type Subscription,
   type SubscriptionLevel,
   setArtifactArchived,
@@ -30,6 +31,7 @@ import {
   useViewedVersion,
 } from "./artifact-state.ts";
 import { COMMENTS_PANEL_ID, CommentsPanel } from "./CommentsPanel.tsx";
+import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
 import { useFaviconDot } from "./favicon.ts";
 import { formatBytes } from "./format.ts";
 import {
@@ -49,6 +51,7 @@ import {
   ShareIcon,
   TagIcon,
   TextIcon,
+  TrashIcon,
   UnlockIcon,
 } from "./Icons.tsx";
 import { Masthead } from "./Masthead.tsx";
@@ -69,6 +72,7 @@ import { RelativeTime } from "./RelativeTime.tsx";
 import { type ArtifactTarget, artifactPath, type GalleryFilters } from "./router.ts";
 import { type FindResult, SearchPopover, useSearchShortcut } from "./Search.tsx";
 import { SharePopover } from "./Share.tsx";
+import type { Undo } from "./UndoBar.tsx";
 import { WatchPopover, watchLabel } from "./Watch.tsx";
 
 export type ArtifactFullProps = {
@@ -95,6 +99,9 @@ export type ArtifactFullProps = {
   find?: string | null;
   /** Called once the page has acted on `versionId`, `commentId`, or `find`, so the link can be dropped. */
   onLinkShown?: () => void;
+  /** The artifact went to the trash, from the folder it was in. The page should go. */
+  onDeleted?: (undo: Undo, folderId: string | null) => void;
+  onOpenTrash?: () => void;
 };
 
 type HeaderAction = {
@@ -203,6 +210,7 @@ type ActionInputs = {
   onCopyLink: () => Promise<void>;
   onChange: (action: () => Promise<Artifact>) => Promise<void>;
   onView: (next: "preview" | "text") => void;
+  onDelete: () => void;
 };
 
 function sharingActions({
@@ -278,6 +286,13 @@ function headerActions(inputs: ActionInputs): HeaderAction[] {
       icon: artifact.archivedAt ? <RestoreIcon /> : <ArchiveIcon />,
       disabled: changing,
       onSelect: () => void onChange(() => setArtifactArchived(artifact.id, !artifact.archivedAt)),
+    },
+    {
+      id: "delete",
+      label: "Delete",
+      icon: <TrashIcon />,
+      disabled: changing,
+      onSelect: inputs.onDelete,
     },
     ...sharingActions(inputs),
     {
@@ -685,6 +700,8 @@ export function ArtifactFull({
   commentId = null,
   find = null,
   onLinkShown,
+  onDeleted,
+  onOpenTrash,
 }: ArtifactFullProps) {
   const { artifact, setArtifact, error, hidden, load } = useArtifact(id);
   const { versions, newVersion, recordVisit, loadVersions, showVersion, showNewest } = useVersions(
@@ -698,6 +715,8 @@ export function ArtifactFull({
   const [problem, setProblem] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [organizing, setOrganizing] = useState<Organizing | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const closeDeleting = useCallback(() => setDeleting(false), []);
   const [selection, setSelection] = useState<CommentAnchor | null>(null);
   /** What is selected in the artifact right now, and where, for the overlay. */
   const [live, setLive] = useState<LiveSelection | null>(null);
@@ -896,6 +915,7 @@ export function ArtifactFull({
           setComparing(null);
           setView(next);
         },
+        onDelete: () => setDeleting(true),
       })
     : [];
 
@@ -973,6 +993,21 @@ export function ArtifactFull({
           {problem}
         </p>
       ) : null}
+      {deleting && artifact ? (
+        <DeleteArtifactsDialog
+          artifacts={[artifact]}
+          onDeleted={() =>
+            onDeleted?.(
+              {
+                message: `${artifact.title} moved to the trash.`,
+                undo: () => restoreArtifacts([artifact.id]),
+              },
+              artifact.folder?.id ?? null,
+            )
+          }
+          onClose={closeDeleting}
+        />
+      ) : null}
     </div>
   ) : null;
 
@@ -984,6 +1019,7 @@ export function ArtifactFull({
         onHome={onHome}
         onProfile={onProfile}
         onOpenArtifact={onOpenArtifact}
+        onOpenTrash={onOpenTrash}
         menu={artifact ? headerMenu([...actions, commentsAction, searchAction]) : undefined}
         notice={noticeFor(notice, openNotice)}
         alert={
