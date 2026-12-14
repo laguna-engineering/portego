@@ -8,6 +8,7 @@ import type { OrganizationService } from "../organization/service.ts";
 import { LIST_SORTS, type ListSort, type TagMatch } from "../storage/artifacts.ts";
 import type { Entry } from "../storage/entries.ts";
 import { FEEDBACK_SEVERITIES, type Feedback, type FeedbackStore } from "../storage/feedback.ts";
+import type { TrashService } from "../trash/service.ts";
 
 /**
  * Largest source document a tool returns. A client's own limits are usually
@@ -30,6 +31,7 @@ const ENTRIES =
 export type ToolContext = {
   service: ArtifactService;
   organization: OrganizationService;
+  trash: TrashService;
   /** The authenticated user. Never taken from tool arguments. */
   userId: string;
   /** Where a person can open the artifact. */
@@ -216,6 +218,7 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
   registerCommentTools(server, context, viewer);
   registerEntryTools(server, context, viewer);
   registerFolderTools(server, context);
+  registerTrashTools(server, context);
   registerTagTools(server, context, viewer);
   registerMarkdownTools(server, context, viewer);
   if (context.feedback) registerFeedbackTools(server, context, context.feedback);
@@ -1077,15 +1080,130 @@ function registerFolderTools(server: McpServer, context: ToolContext): void {
     {
       title: "Delete folder",
       description:
-        "Delete a shared folder. Its children move to its parent and its direct artifacts file there too.",
+        "Move a shared folder to the trash, with its subfolders and the artifacts in them. " +
+        "Artifacts that only another person can read go to that person's Home instead. " +
+        "Anyone who could read them can restore them with restore_folder.",
       inputSchema: { id: z.string() },
       outputSchema: { deleted: z.boolean() },
     },
     async ({ id }) => {
       requireWriteScope(context, "not manage folders");
       try {
-        context.organization.deleteFolder(id, context.userId);
+        context.trash.trashFolder(id, context.userId);
         return asJson({ deleted: true });
+      } catch (error) {
+        return refuse(error);
+      }
+    },
+  );
+}
+
+const trashedFolderShape = {
+  id: z.string(),
+  name: z.string(),
+  parentId: z.string().nullable(),
+  trashedAt: z.string(),
+  trashedBy: z.string(),
+};
+const trashedArtifactShape = {
+  id: z.string(),
+  title: z.string(),
+  folderId: z.string().nullable(),
+  trashedAt: z.string(),
+  trashedBy: z.string(),
+};
+
+function registerTrashTools(server: McpServer, context: ToolContext): void {
+  server.registerTool(
+    "delete_artifact",
+    {
+      title: "Delete artifact",
+      description:
+        "Move an artifact to the trash. Anyone who could read it can restore it with restore_artifact.",
+      inputSchema: { id: z.string().describe("The artifact id.") },
+      outputSchema: { deleted: z.boolean() },
+    },
+    async ({ id }) => {
+      requireWriteScope(context, "not delete them");
+      try {
+        context.trash.trashArtifact(id, context.userId);
+        return asJson({ deleted: true });
+      } catch (error) {
+        return refuse(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_trash",
+    {
+      title: "List trash",
+      description:
+        "List the deleted folders and artifacts the user could read. A folder's contents are not " +
+        "listed apart from it: restoring the folder restores them.",
+      inputSchema: {},
+      outputSchema: {
+        folders: z.array(z.object(trashedFolderShape)),
+        artifacts: z.array(z.object(trashedArtifactShape)),
+      },
+    },
+    async () => {
+      const { folders, artifacts } = context.trash.list(context.userId);
+      return asJson({
+        folders: folders.map((folder) => ({
+          id: folder.id,
+          name: folder.name,
+          parentId: folder.parentId,
+          trashedAt: folder.trashedAt.toISOString(),
+          trashedBy: folder.trashedByName,
+        })),
+        artifacts: artifacts.map((artifact) => ({
+          id: artifact.id,
+          title: artifact.title,
+          folderId: artifact.folderId,
+          trashedAt: artifact.trashedAt.toISOString(),
+          trashedBy: artifact.trashedByName,
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "restore_folder",
+    {
+      title: "Restore folder",
+      description:
+        "Restore a folder from the trash, with what was deleted together with it. A folder whose " +
+        "parent is in the trash goes to the top level, unless teams restrict that parent.",
+      inputSchema: { id: z.string() },
+      outputSchema: { restored: z.boolean() },
+    },
+    async ({ id }) => {
+      requireWriteScope(context, "not manage folders");
+      try {
+        context.trash.restoreFolder(id, context.userId);
+        return asJson({ restored: true });
+      } catch (error) {
+        return refuse(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "restore_artifact",
+    {
+      title: "Restore artifact",
+      description:
+        "Restore an artifact from the trash. One whose folder is in the trash goes to Home, " +
+        "unless teams restrict that folder.",
+      inputSchema: { id: z.string().describe("The artifact id.") },
+      outputSchema: { restored: z.boolean() },
+    },
+    async ({ id }) => {
+      requireWriteScope(context, "not change them");
+      try {
+        context.trash.restoreArtifact(id, context.userId);
+        return asJson({ restored: true });
       } catch (error) {
         return refuse(error);
       }

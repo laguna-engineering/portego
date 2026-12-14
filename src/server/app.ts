@@ -42,6 +42,8 @@ import type { FeedbackStore } from "./storage/feedback.ts";
 import type { ProfileStore } from "./storage/profiles.ts";
 import { invitationRoutes, teamRoutes } from "./teams/routes.ts";
 import type { TeamService } from "./teams/service.ts";
+import { trashRoutes } from "./trash/routes.ts";
+import type { TrashService } from "./trash/service.ts";
 import { type VardaOptions, vardaRoutes } from "./varda/routes.ts";
 
 export type AppOptions = {
@@ -54,6 +56,7 @@ export type AppOptions = {
   authConfig: AuthConfig;
   artifacts: ArtifactService;
   organization: OrganizationService;
+  trash: TrashService;
   /** Origin that serves artifact previews. Must be a different host from the app. */
   contentOrigin: string;
   /** Signs preview tokens and upload tickets. Each derives its own key from it. */
@@ -131,6 +134,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     auth: options.auth,
     service: options.artifacts,
     organization: options.organization,
+    trash: options.trash,
     resource: options.authConfig.mcp.resource,
     webUrl: (id) => `${appOrigin}/a/${encodeURIComponent(id)}`,
     issueUploadTicket: createUploadTicketIssuer({ secret: options.signingSecret, appOrigin }),
@@ -241,6 +245,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     "/api",
     organizationRoutes(options.organization, { admins: options.authConfig.admins }),
   );
+  app.route("/api", trashRoutes(options.trash));
 
   const issuePreview = createPreviewIssuer({
     secret: options.signingSecret,

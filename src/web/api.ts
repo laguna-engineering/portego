@@ -635,6 +635,14 @@ export function setFolderParent(id: string, parentId: string | null): Promise<Fo
   }).then((body) => body.folder);
 }
 
+export function renameFolder(id: string, name: string): Promise<Folder> {
+  return request<{ folder: Folder }>(`/api/folders/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  }).then((body) => body.folder);
+}
+
 export function createTag(name: string): Promise<Tag> {
   return request<{ tag: Tag }>("/api/tags", {
     method: "POST",
@@ -675,6 +683,8 @@ export type ActivityItem = {
   | { kind: "status.changed"; change: "solved" | "reopened" | "archived" | "restored" }
   | { kind: "entry.changed"; key: string }
   | { kind: "link.changed"; change: "created" | "revoked" }
+  /** `count`: the artifacts one delete or restore changed, this one included. */
+  | { kind: "trash.changed"; change: "trashed" | "restored"; count: number }
   /** `commentId` is the thread's root comment. */
   | { kind: "thread.changed"; change: "solved" | "reopened"; commentId: string }
   /** Reactions to the reader's comment. `actor` reacted last; `emoji` is newest first. */

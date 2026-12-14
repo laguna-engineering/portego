@@ -241,6 +241,9 @@ type Row = {
   visibility: ArtifactVisibility;
   shareToken: string | null;
   folderId: string | null;
+  trashedAt: number | null;
+  trashedBy: string | null;
+  trashBatch: string | null;
   versionCount: number;
   currentVersionId: string;
 };
@@ -275,7 +278,7 @@ const SELECT_VERSION = `
   from artifactVersions join "user" on "user".id = artifactVersions.createdBy
     ${JOIN_DISPLAY_NAME}`;
 
-function toArtifact(row: Row): Artifact {
+function toArtifact({ trashedAt: _at, trashedBy: _by, trashBatch: _batch, ...row }: Row): Artifact {
   return {
     ...row,
     createdAt: new Date(row.createdAt),
@@ -381,6 +384,7 @@ export type ArtifactStore = {
   getByShareToken: (token: string) => Artifact | null;
   countPrivate: () => number;
   list: (options: ListOptions) => ListResult;
+  /** Null when the artifact does not exist or is in the trash, as in every read below. */
   get: (id: string) => Artifact | null;
   /** Who may read the artifact, from its row alone. Null when it does not exist. */
   access: (id: string) => Pick<Artifact, "visibility" | "createdBy" | "folderId"> | null;
@@ -414,7 +418,9 @@ export function createArtifactStore(options: {
   const { database, dataDir } = options;
 
   const get = (id: string): Artifact | null => {
-    const row = database.query(`${SELECT_ARTIFACT} where artifacts.id = ?`).get(id) as Row | null;
+    const row = database
+      .query(`${SELECT_ARTIFACT} where artifacts.id = ? and artifacts.trashedAt is null`)
+      .get(id) as Row | null;
     return row ? toArtifact(row) : null;
   };
 
@@ -557,7 +563,9 @@ export function createArtifactStore(options: {
 
     access(id) {
       return database
-        .query("select visibility, createdBy, folderId from artifacts where id = ?")
+        .query(
+          "select visibility, createdBy, folderId from artifacts where id = ? and trashedAt is null",
+        )
         .get(id) as Pick<Artifact, "visibility" | "createdBy" | "folderId"> | null;
     },
 
@@ -762,7 +770,7 @@ export function createArtifactStore(options: {
 
     getByShareToken(token) {
       const row = database
-        .query(`${SELECT_ARTIFACT} where artifacts.shareToken = ?`)
+        .query(`${SELECT_ARTIFACT} where artifacts.shareToken = ? and artifacts.trashedAt is null`)
         .get(token) as Row | null;
       return row ? toArtifact(row) : null;
     },

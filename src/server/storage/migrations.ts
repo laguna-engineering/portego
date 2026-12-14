@@ -605,6 +605,35 @@ export const migrations: readonly Migration[] = [
         and artifactComments.authorId != artifactReads.userId;
     `,
   },
+  {
+    // Trashed folders and artifacts stay until they are purged. One delete
+    // gives the same trashBatch to everything it trashed, so a restore brings
+    // back that delete only. A trashed folder no longer holds its name.
+    id: "031-trash",
+    sql: `
+      alter table folders add column trashedAt integer;
+      alter table folders add column trashedBy text references "user" ("id");
+      alter table folders add column trashBatch text;
+      alter table artifacts add column trashedAt integer;
+      alter table artifacts add column trashedBy text references "user" ("id");
+      alter table artifacts add column trashBatch text;
+      create index folders_trash_batch on folders (trashBatch);
+      create index artifacts_trash_batch on artifacts (trashBatch);
+      drop index folders_parent_name;
+      create unique index folders_parent_name on folders (coalesce(parentId, ''), name collate nocase)
+        where trashedAt is null;
+      create table artifactTrashChanges (
+        id text not null primary key,
+        artifactId text not null references artifacts ("id") on delete cascade,
+        change text not null check (change in ('trashed', 'restored')),
+        batch text not null,
+        actorId text not null references "user" ("id"),
+        createdAt integer not null,
+        inApp integer not null default 0
+      );
+      create index artifactTrashChanges_created_at on artifactTrashChanges (createdAt);
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

@@ -199,7 +199,8 @@ export function createSearchStore(options: { database: Database }): SearchStore 
         .query(
           `select ${table}.id, ${table}.name, count(artifacts.id) as count
          from ${table} ${filed}
-         where ${seen.sql} and ${words.map(() => `${table}.name like ?`).join(" and ")}
+         where ${seen.sql} ${table === "folders" ? "and folders.trashedAt is null" : ""}
+           and ${words.map(() => `${table}.name like ?`).join(" and ")}
          group by ${table}.id order by count desc, ${table}.name collate nocase limit ?`,
         )
         .all(

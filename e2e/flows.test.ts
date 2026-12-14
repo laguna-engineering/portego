@@ -149,7 +149,7 @@ describe("the whole flow in a browser", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(app.server.origin);
 
-    await page.getByRole("button", { name: /Launch/ }).click();
+    await page.getByRole("button", { name: /^Launch/ }).click();
     await page.waitForURL(`${app.server.origin}/?folder=${folder.id}`);
     await page.getByText("Left unfiled").waitFor({ state: "detached" });
     expect(await page.getByText("Filed in Launch").isVisible()).toBe(true);

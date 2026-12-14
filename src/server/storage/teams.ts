@@ -394,7 +394,9 @@ export function createTeamStore(database: Database): TeamStore {
 
     folders() {
       return database
-        .query("select id, name, parentId from folders order by name collate nocase, id")
+        .query(
+          "select id, name, parentId from folders where trashedAt is null order by name collate nocase, id",
+        )
         .all() as FolderEntry[];
     },
 

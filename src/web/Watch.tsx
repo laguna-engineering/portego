@@ -9,7 +9,8 @@ import {
   type SubscriptionTarget,
   setSubscription,
 } from "./api.ts";
-import { EyeIcon, TickIcon } from "./Icons.tsx";
+import { RenameFolderDialog } from "./FolderDialogs.tsx";
+import { EditIcon, EyeIcon, TickIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 
 export const WATCH_LEVELS: { level: SubscriptionLevel; name: string; description?: string }[] = [
@@ -187,10 +188,11 @@ function coverage(folder: Folder, folders: Folder[]): string {
   return `Covers ${plural(artifacts, "artifact")} in ${where}, and anything added later.`;
 }
 
-/** The selected folder's name, with its parents, and the control to watch it. */
+/** The selected folder's name, with its parents, and the controls to rename and watch it. */
 export function FolderWatch({ folderId }: { folderId: string }) {
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const { subscription, choose } = useSubscription({ kind: "folders", id: folderId });
   const level = effectiveLevel(subscription);
 
@@ -201,6 +203,8 @@ export function FolderWatch({ folderId }: { folderId: string }) {
   }, []);
 
   useEffect(load, [load]);
+
+  const stopRenaming = useCallback(() => setRenaming(false), []);
 
   useLiveEvents((event) => {
     if (event.type === "folder.changed" || event.type === "artifact.changed") load();
@@ -222,6 +226,10 @@ export function FolderWatch({ folderId }: { folderId: string }) {
         ) : null}
         {folder.name}
       </h2>
+      <button type="button" className="icon-button icon-only" onClick={() => setRenaming(true)}>
+        <EditIcon />
+        <span>Rename folder</span>
+      </button>
       <div className="folder-watch-control">
         <button
           type="button"
@@ -243,6 +251,14 @@ export function FolderWatch({ folderId }: { folderId: string }) {
           />
         ) : null}
       </div>
+      {renaming ? (
+        <RenameFolderDialog
+          folder={folder}
+          parent={folder.parentId ? (byId.get(folder.parentId) ?? null) : null}
+          onRenamed={load}
+          onClose={stopRenaming}
+        />
+      ) : null}
     </div>
   );
 }

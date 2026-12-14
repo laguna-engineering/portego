@@ -90,11 +90,12 @@ optional and each artifact has one location at most. `tags` stores the shared
 tag catalog. `artifactTags` is the many-to-many assignment table, with one row
 per artifact and tag pair.
 
-Foreign keys remove assignments when a tag or artifact is removed. Folder
-delete behavior is a service transaction: child folders are reparented and
-direct artifacts are filed in the deleted folder's parent before the row is
-removed. The database therefore cannot leave an artifact pointing to a deleted
-folder.
+Foreign keys remove assignments when a tag or artifact is removed. A deleted
+folder or artifact stays in its table with `trashedAt`, `trashedBy`, and
+`trashBatch` set. Every row one delete trashed shares its `trashBatch`, so a
+restore brings back that delete only. Reads skip trashed rows: `READABLE` and
+the artifact store's `get` check `trashedAt`. The unique index on folder names
+covers live folders only.
 
 ## Writing an upload
 

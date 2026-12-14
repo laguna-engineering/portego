@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ARTIFACT_DRAG_TYPE } from "./ArtifactCard.tsx";
 import type { Folder, Tag } from "./api.ts";
@@ -132,7 +140,7 @@ describe("folders", () => {
     const filtered: Filter[] = [];
     renderLibrary({ folderId: "lampo", onFilter: (filters) => filtered.push(filters) });
 
-    await userEvent.click(await screen.findByRole("button", { name: /Lampo/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Lampo/ }));
     await userEvent.click(screen.getByRole("button", { name: "All artifacts" }));
     expect(filtered).toEqual([{ folderId: "lampo" }, { folderId: null }]);
   });
@@ -372,13 +380,13 @@ describe("dropping artifacts and folders", () => {
     await screen.findByText("Portego");
 
     drag(row("Portego"), "a1");
-    expect(screen.getByRole("button", { name: /Portego/ }).className).toContain("drop-target");
+    expect(screen.getByRole("button", { name: /^Portego/ }).className).toContain("drop-target");
 
     fireEvent.drop(row("Portego"), { dataTransfer: dataTransfer("a1") });
     await waitFor(() =>
       expect(moves).toEqual([{ artifactId: "a1", body: { folderId: "portego" } }]),
     );
-    expect(screen.getByRole("button", { name: /Portego/ }).className).not.toContain("drop-target");
+    expect(screen.getByRole("button", { name: /^Portego/ }).className).not.toContain("drop-target");
   });
 
   test("files the artifact in the parent level when it is dropped in the gap between rows", async () => {
@@ -477,7 +485,7 @@ describe("dropping artifacts and folders", () => {
     fireEvent.dragOver(row("Lampo"), { dataTransfer: files });
     fireEvent.drop(row("Lampo"), { dataTransfer: files });
 
-    expect(screen.getByRole("button", { name: /Lampo/ }).className).not.toContain("drop-target");
+    expect(screen.getByRole("button", { name: /^Lampo/ }).className).not.toContain("drop-target");
     expect(moves).toEqual([]);
   });
 
@@ -570,6 +578,146 @@ describe("dropping artifacts and folders", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe(
       "A folder with that name already exists here.",
+    );
+  });
+});
+
+describe("folder actions", () => {
+  type Sent = { method: string; path: string; body?: unknown };
+
+  /** Serves a folder list that follows each rename, create and move, and records them. */
+  function stubActions(start: Folder[], refuse?: string) {
+    let folders = [...start];
+    const sent: Sent[] = [];
+    stubFetch((path, init) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (method !== "GET") sent.push({ method, path, ...(body ? { body } : {}) });
+      if (refuse && method !== "GET") {
+        return { status: 409, body: { error: { code: "CONFLICT", message: refuse } } };
+      }
+      const id = path.match(/^\/api\/folders\/([^/]+)$/)?.[1];
+      if (id && method === "PATCH") {
+        folders = folders.map((other) =>
+          other.id === id
+            ? {
+                ...other,
+                ...body,
+                ...(body.parentId === undefined ? {} : { parentId: body.parentId }),
+              }
+            : other,
+        );
+        return { body: { folder: folders.find((other) => other.id === id) } };
+      }
+      if (path === "/api/folders" && method === "POST") {
+        const created = folder(`id-${body.name}`, body.name, body.parentId ?? null);
+        folders.push(created);
+        return { status: 201, body: { folder: created } };
+      }
+      if (path === "/api/folders") return { body: { folders } };
+      return { body: { tags: [] } };
+    });
+    return sent;
+  }
+
+  async function openMenu(name: string) {
+    await userEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+    return screen.getByRole("dialog", { name: `Actions for ${name}` });
+  }
+
+  test("renames a folder from its menu and gives the focus back to the menu button", async () => {
+    const sent = stubActions([folder("lampo", "Lampo")]);
+    renderLibrary();
+
+    await userEvent.click(within(await openMenu("Lampo")).getByRole("button", { name: "Rename" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename folder" });
+    const input = within(dialog).getByLabelText("Folder name") as HTMLInputElement;
+    expect(input.value).toBe("Lampo");
+    // An unchanged name is not a rename, so there is nothing to send.
+    expect(within(dialog).getByRole("button", { name: "Rename" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "Lampo launch{Enter}");
+
+    await screen.findByText("Lampo launch");
+    expect(sent).toEqual([
+      { method: "PATCH", path: "/api/folders/lampo", body: { name: "Lampo launch" } },
+    ]);
+    expect(screen.queryByRole("dialog", { name: "Rename folder" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for Lampo launch" }),
+    );
+  });
+
+  test("keeps the dialog and the typed name when the server refuses, so it can be corrected", async () => {
+    stubActions(
+      [folder("lampo", "Lampo"), folder("press", "Press")],
+      "A folder with that name already exists here.",
+    );
+    renderLibrary();
+
+    await userEvent.click(within(await openMenu("Lampo")).getByRole("button", { name: "Rename" }));
+    const input = screen.getByLabelText("Folder name") as HTMLInputElement;
+    await userEvent.clear(input);
+    await userEvent.type(input, "press{Enter}");
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "A folder with that name already exists here.",
+    );
+    expect(input.value).toBe("press");
+  });
+
+  test("closes the rename dialog on Escape without asking the server", async () => {
+    const sent = stubActions([folder("lampo", "Lampo")]);
+    renderLibrary();
+
+    await userEvent.click(within(await openMenu("Lampo")).getByRole("button", { name: "Rename" }));
+    await userEvent.type(screen.getByLabelText("Folder name"), " 2{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Rename folder" })).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test("creates a folder inside the folder whose menu was used, not the selected one", async () => {
+    const sent = stubActions([folder("lampo", "Lampo"), folder("press", "Press")]);
+    renderLibrary({ folderId: "press" });
+
+    await userEvent.click(
+      within(await openMenu("Lampo")).getByRole("button", { name: "New folder in Lampo" }),
+    );
+    await userEvent.type(
+      within(screen.getByRole("dialog", { name: "New folder in Lampo" })).getByLabelText(
+        "Folder name",
+      ),
+      "Launch{Enter}",
+    );
+
+    await screen.findByText("Launch");
+    expect(sent).toEqual([
+      { method: "POST", path: "/api/folders", body: { name: "Launch", parentId: "lampo" } },
+    ]);
+    expect(folderNames()).toEqual(["Home", "Lampo", "Launch", "Press"]);
+  });
+
+  test("offers a move to the top level only for a subfolder", async () => {
+    const sent = stubActions([folder("lampo", "Lampo"), folder("launch", "Launch", "lampo")]);
+    window.localStorage.setItem("portego.library-expanded", JSON.stringify(["lampo"]));
+    renderLibrary();
+
+    const top = await openMenu("Lampo");
+    expect(within(top).queryByRole("button", { name: "Move to the top level" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Actions for Lampo" })).toBeNull();
+
+    await userEvent.click(
+      within(await openMenu("Launch")).getByRole("button", { name: "Move to the top level" }),
+    );
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { method: "PATCH", path: "/api/folders/launch", body: { parentId: null } },
+      ]),
     );
   });
 });

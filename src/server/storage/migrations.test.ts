@@ -47,6 +47,9 @@ describe("applyMigrations", () => {
       "folderId",
       "visibility",
       "shareToken",
+      "trashedAt",
+      "trashedBy",
+      "trashBatch",
     ]);
   });
 

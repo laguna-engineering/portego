@@ -35,6 +35,14 @@ function describe(item: ActivityItem, count = 1): string {
       return item.change === "created"
         ? `shared ${artifact.title} with anyone who has the link`
         : `revoked the public link to ${artifact.title}`;
+    case "trash.changed": {
+      const others = item.count - 1;
+      const what =
+        others === 0
+          ? artifact.title
+          : `${artifact.title} and ${others} other ${others === 1 ? "artifact" : "artifacts"}`;
+      return item.change === "trashed" ? `deleted ${what}` : `restored ${what} from the trash`;
+    }
     case "thread.changed":
       return item.change === "solved"
         ? `marked a thread on ${artifact.title} solved`

@@ -475,23 +475,66 @@ describe("with teams on", () => {
     expect(await read(cookies.member)).toBe(open);
   });
 
-  test("deleting a folder that has teams is refused while it holds anything", async () => {
-    const res = await call(cookies.member, `/api/folders/${contracts}`, { method: "DELETE" });
-    expect(res.status).toBe(403);
+  test("a delete trashes a team's folder for the team only, and refuses a subfolder of another team", async () => {
+    const budget = await createFolder(cookies.member, "Budget", contracts);
+    await restrict(finance, budget);
+    const refused = await call(cookies.member, `/api/folders/${contracts}`, { method: "DELETE" });
+    expect(refused.status).toBe(403);
     expect(await titles(cookies.member)).toContain("Contract draft");
 
-    const empty = await createFolder(cookies.member, "Empty", open);
-    await restrict(legal, empty);
-    const sub = await createFolder(cookies.member, "Sub", empty);
-    expect((await call(cookies.member, `/api/folders/${empty}`, { method: "DELETE" })).status).toBe(
-      403,
+    await json(cookies.admin, `/api/teams/${finance}/folders/${budget}`, { method: "DELETE" });
+    expect(
+      (await call(cookies.member, `/api/folders/${contracts}`, { method: "DELETE" })).status,
+    ).toBe(204);
+    expect(await titles(cookies.member)).not.toContain("Contract draft");
+    type Trash = { folders: { name: string }[] };
+    expect((await json<Trash>(cookies.member, "/api/trash")).folders.map((f) => f.name)).toEqual([
+      "Contracts",
+    ]);
+    expect((await json<Trash>(cookies.outsider, "/api/trash")).folders).toEqual([]);
+    const restore = `/api/trash/folders/${contracts}/restore`;
+    expect((await call(cookies.outsider, restore, { method: "POST" })).status).toBe(404);
+    expect((await call(cookies.member, restore, { method: "POST" })).status).toBe(204);
+    expect(await titles(cookies.member)).toContain("Contract draft");
+    expect(await titles(cookies.outsider)).not.toContain("Contract draft");
+  });
+
+  // Home and the top level have no teams, so more people would read them there.
+  test("nothing from a team's folder in the trash is restored outside it", async () => {
+    const drafts = await createFolder(cookies.member, "Drafts", contracts);
+    const memo = await upload(cookies.member, { title: "Memo", folderId: contracts });
+    for (const path of [
+      `/api/artifacts/${memo}`,
+      `/api/folders/${drafts}`,
+      `/api/folders/${contracts}`,
+    ]) {
+      expect((await call(cookies.member, path, { method: "DELETE" })).status, path).toBe(204);
+    }
+
+    for (const path of [
+      `/api/trash/artifacts/${memo}/restore`,
+      `/api/trash/folders/${drafts}/restore`,
+    ]) {
+      const res = await call(cookies.member, path, { method: "POST" });
+      expect(res.status, path).toBe(400);
+      const { error } = (await res.json()) as { error: { message: string } };
+      expect(error.message).toContain("Restore Contracts first.");
+    }
+    expect(await titles(cookies.outsider)).not.toContain("Memo");
+    expect(await folderNames(cookies.outsider)).not.toContain("Drafts");
+
+    await call(cookies.member, `/api/trash/folders/${contracts}/restore`, { method: "POST" });
+    for (const path of [
+      `/api/trash/artifacts/${memo}/restore`,
+      `/api/trash/folders/${drafts}/restore`,
+    ]) {
+      expect((await call(cookies.member, path, { method: "POST" })).status, path).toBe(204);
+    }
+    const restored = await json<{ artifact: { folder: { id: string } } }>(
+      cookies.member,
+      `/api/artifacts/${memo}`,
     );
-    expect((await call(cookies.member, `/api/folders/${sub}`, { method: "DELETE" })).status).toBe(
-      204,
-    );
-    expect((await call(cookies.member, `/api/folders/${empty}`, { method: "DELETE" })).status).toBe(
-      204,
-    );
+    expect(restored.artifact.folder.id).toBe(contracts);
   });
 
   test("only an admin can move a folder that has teams, or move one into or out of a team's folder", async () => {

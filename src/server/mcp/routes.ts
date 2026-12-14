@@ -8,6 +8,7 @@ import type { Auth } from "../auth/auth.ts";
 import { MCP_SCOPES } from "../auth/config.ts";
 import type { OrganizationService } from "../organization/service.ts";
 import type { FeedbackStore } from "../storage/feedback.ts";
+import type { TrashService } from "../trash/service.ts";
 import { registerArtifactTools } from "./tools.ts";
 
 export const SERVER_NAME = "portego";
@@ -22,6 +23,7 @@ export type McpHandlerOptions = {
   auth: Auth;
   service: ArtifactService;
   organization: OrganizationService;
+  trash: TrashService;
   /** The exact MCP URL. Tokens carry it as their audience. */
   resource: string;
   webUrl: (artifactId: string) => string;
@@ -83,6 +85,7 @@ export function createMcpHandler(
       registerArtifactTools(server, {
         service: options.service,
         organization: options.organization,
+        trash: options.trash,
         userId: principal.userId,
         admin: principal.admin,
         feedback: options.feedback,

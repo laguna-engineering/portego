@@ -39,11 +39,6 @@ export function organizationRoutes(
     return c.json({ folder });
   });
 
-  routes.delete("/folders/:id", requireUser, (c) => {
-    service.deleteFolder(c.req.param("id"), currentUser(c).id);
-    return c.body(null, 204);
-  });
-
   routes.get("/tags", requireUser, (c) => c.json({ tags: service.tags(currentUser(c).id) }));
 
   routes.post("/tags", requireUser, async (c) => {
