@@ -3,15 +3,25 @@ import { ArtifactCard } from "./ArtifactCard.tsx";
 import {
   ApiError,
   type Artifact,
+  type Folder,
   fetchArtifacts,
+  fetchFolders,
   restoreArtifacts,
   setArtifactStatus,
 } from "./api.ts";
 import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
+import { subfolders } from "./folders.ts";
 import { CheckIcon, CloseIcon, FolderIcon, ReopenIcon, TagIcon, TrashIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { FolderPicker, TagPicker } from "./Organize.tsx";
-import { GALLERY_SORTS, type GalleryFilters, type GallerySort, ROOT_FOLDER_ID } from "./router.ts";
+import {
+  GALLERY_SORTS,
+  type GalleryFilters,
+  type GallerySort,
+  galleryPath,
+  ROOT_FOLDER_ID,
+} from "./router.ts";
+import { Subfolders } from "./Subfolders.tsx";
 import type { Undo } from "./UndoBar.tsx";
 import { FolderWatch } from "./Watch.tsx";
 
@@ -96,6 +106,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   const tagKey = filters.tagIds.join(",");
   const atRoot = folderId === ROOT_FOLDER_ID && tagKey === "";
   const filtered = folderId !== null || tagKey !== "";
+  const watchedFolderId = folderId !== null && folderId !== ROOT_FOLDER_ID ? folderId : null;
   const sortId = useId();
   const [items, setItems] = useState<Artifact[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -116,6 +127,16 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   const created = useRef(new Set<string>());
   const section = useRef<HTMLElement>(null);
   const more = useRef<HTMLButtonElement>(null);
+  const [folders, setFolders] = useState<Folder[] | null>(null);
+
+  const loadFolders = useCallback(() => {
+    if (!watchedFolderId) return;
+    fetchFolders().then(setFolders, () => {
+      // The header and subfolders stay as they were. The next folder change tries again.
+    });
+  }, [watchedFolderId]);
+
+  useEffect(loadFolders, [loadFolders]);
 
   const loadFirstPage = useCallback(
     async (quiet = false) => {
@@ -168,6 +189,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   useLiveEvents((event) => {
     // An entry changes nothing a card shows, and a comment changes only its own card.
     if (event.type === "entry.changed") return;
+    // The same events that refresh the sidebar, so a tile and its sidebar row agree.
+    if (event.type !== "comment.changed") loadFolders();
     if (event.type === "comment.changed" && !items.some((item) => item.id === event.artifactId)) {
       return;
     }
@@ -328,15 +351,30 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
     onOpen(id);
   }
 
-  const watchedFolderId = folderId !== null && folderId !== ROOT_FOLDER_ID ? folderId : null;
+  const watchedFolder = folders?.find((folder) => folder.id === watchedFolderId);
+  // The counts ignore a search or tag, so the subfolders show only while browsing.
+  const children =
+    watchedFolder && folders && query.trim() === "" && tagKey === ""
+      ? subfolders(watchedFolder.id, folders)
+      : [];
+  const folderHref = (id: string) => galleryPath({ ...filters, folderId: id });
+  const openFolder = (id: string) => onFilter({ folderId: id });
 
   return (
     <section ref={section} className={selecting ? "gallery selecting" : "gallery"}>
       {watchedFolderId ? (
         <div className="gallery-controls">
-          <FolderWatch folderId={watchedFolderId} />
+          <FolderWatch
+            folderId={watchedFolderId}
+            folders={folders}
+            onRenamed={loadFolders}
+            folderHref={folderHref}
+            onOpenFolder={openFolder}
+          />
         </div>
       ) : null}
+
+      <Subfolders items={children} href={folderHref} onOpen={openFolder} />
 
       <div className="filters">
         <fieldset className="chips">
@@ -426,6 +464,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
                 Upload
               </button>
             </>
+          ) : children.length > 0 && watchedFolder?.artifactCount === 0 ? (
+            <p>This folder holds only subfolders.</p>
           ) : filtered ? (
             <>
               <p>No artifacts match the selected folder and tags.</p>
