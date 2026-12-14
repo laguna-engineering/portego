@@ -116,7 +116,7 @@ export function createSubscriptionStore(options: { database: Database }): Subscr
          from folders
            left join folderSubscriptions on folderSubscriptions.folderId = folders.id
              and folderSubscriptions.userId = ?
-         where folders.id = ? and ${readableFolder("folders.id")}`,
+         where folders.id = ? and folders.trashedAt is null and ${readableFolder("folders.id")}`,
       )
       .get(userId, folderId, ...foldersReadableBy(scope)) as {
       parentId: string | null;

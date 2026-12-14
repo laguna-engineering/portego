@@ -37,8 +37,6 @@ export type OrganizationService = {
     id: string,
     input: { name?: unknown; parentId?: unknown; actorId: string; admin?: boolean },
   ) => Folder;
-  /** The actor is required when teams are on. */
-  deleteFolder: (id: string, actorId?: string) => void;
   tags: (viewerId: string) => Tag[];
   createTag: (input: { name: unknown; actorId: string }) => Tag;
   updateTag: (id: string, input: { name: unknown; actorId: string }) => Tag;
@@ -260,39 +258,6 @@ export function createOrganizationService(options: {
         }
         throw cause;
       }
-    },
-
-    deleteFolder(id, actorId) {
-      const reader = optionalReader(actorId);
-      if (reader) requireFolder(id, reader);
-      else if (!store.getFolder(id, NOBODY)) throw new ServiceError("NOT_FOUND", "No such folder.");
-      if (reader && hasTeams(id)) {
-        refuseGuest(reader, "A guest cannot delete a folder that has teams.");
-        // Its contents would move to the parent, which more people can read.
-        if (store.hasContent(id)) {
-          throw new ServiceError(
-            "FORBIDDEN",
-            "A folder that has teams can only be deleted when it is empty.",
-          );
-        }
-      }
-      // Sent before the folder is gone, while the stream can still tell who
-      // reads it.
-      publish({ type: "folder.changed", id });
-      let result: ReturnType<typeof store.removeFolder>;
-      try {
-        result = store.removeFolder(id);
-      } catch (cause) {
-        if (cause instanceof Error && /unique/i.test(cause.message)) {
-          return conflict(
-            "A folder inside it has the same name as a folder in its parent. Rename or move that folder first.",
-          );
-        }
-        throw cause;
-      }
-      if (!result) throw new ServiceError("NOT_FOUND", "No such folder.");
-      for (const artifactId of result.artifactIds)
-        publish({ type: "artifact.changed", id: artifactId });
     },
 
     tags: (viewerId) => store.listTags(readerOf(viewerId)),

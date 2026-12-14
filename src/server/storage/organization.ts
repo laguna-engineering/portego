@@ -67,10 +67,6 @@ export type OrganizationStore = {
       revokeLinks?: boolean;
     },
   ) => { folder: Folder; revoked: string[] } | null;
-  /** Reparents child folders and files direct artifacts in the parent. */
-  removeFolder: (id: string) => { artifactIds: string[] } | null;
-  /** Whether any artifact or folder is filed directly in the folder. */
-  hasContent: (id: string) => boolean;
   /** Only the tags `TAG_SEEN` lets the reader see. */
   listTags: (reader: Reader) => Tag[];
   getTag: (id: string, reader: Reader) => Tag | null;
@@ -88,11 +84,19 @@ export type OrganizationStore = {
 type FolderRow = Omit<Folder, "createdAt" | "updatedAt"> & {
   createdAt: number;
   updatedAt: number;
+  trashedAt: number | null;
+  trashedBy: string | null;
+  trashBatch: string | null;
 };
 
 type TagRow = Omit<Tag, "createdAt" | "updatedAt"> & { createdAt: number; updatedAt: number };
 
-function toFolder(row: FolderRow): Folder {
+function toFolder({
+  trashedAt: _at,
+  trashedBy: _by,
+  trashBatch: _batch,
+  ...row
+}: FolderRow): Folder {
   return { ...row, createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt) };
 }
 
@@ -114,7 +118,7 @@ const SELECT_TAG = `
 export function createOrganizationStore(database: Database): OrganizationStore {
   const getFolder = (id: string, reader: Reader): Folder | null => {
     const row = database
-      .query(`${SELECT_FOLDER} where folders.id = ?`)
+      .query(`${SELECT_FOLDER} where folders.id = ? and folders.trashedAt is null`)
       .get(...readableBy(reader.userId, reader), id) as FolderRow | null;
     return row ? toFolder(row) : null;
   };
@@ -140,7 +144,10 @@ export function createOrganizationStore(database: Database): OrganizationStore {
 
     listFolders(reader) {
       const rows = database
-        .query(`${SELECT_FOLDER} order by folders.name collate nocase, folders.id`)
+        .query(
+          `${SELECT_FOLDER} where folders.trashedAt is null
+           order by folders.name collate nocase, folders.id`,
+        )
         .all(...readableBy(reader.userId, reader)) as FolderRow[];
       return rows.map(toFolder);
     },
@@ -175,39 +182,6 @@ export function createOrganizationStore(database: Database): OrganizationStore {
       })();
       const updated = getFolder(id, input.reader);
       return updated ? { folder: updated, revoked } : null;
-    },
-
-    hasContent(id) {
-      return (
-        database
-          .query(
-            `select 1 from artifacts where folderId = ?1
-             union all select 1 from folders where parentId = ?1 limit 1`,
-          )
-          .get(id) !== null
-      );
-    },
-
-    removeFolder(id) {
-      const folder = database.query("select parentId from folders where id = ?").get(id) as {
-        parentId: string | null;
-      } | null;
-      if (!folder) return null;
-      const artifactRows = database
-        .query("select id from artifacts where folderId = ? order by id")
-        .all(id) as { id: string }[];
-      const artifactIds = artifactRows.map((row) => row.id);
-      const now = Date.now();
-      database.transaction(() => {
-        database
-          .query("update folders set parentId = ? where parentId = ?")
-          .run(folder.parentId, id);
-        database
-          .query("update artifacts set folderId = ?, updatedAt = ? where folderId = ?")
-          .run(folder.parentId, now, id);
-        database.query("delete from folders where id = ?").run(id);
-      })();
-      return { artifactIds };
     },
 
     listTags(reader) {

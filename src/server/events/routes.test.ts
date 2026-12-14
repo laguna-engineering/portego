@@ -261,13 +261,13 @@ describe("the change stream and private artifacts", () => {
     });
   });
 
-  // Deleting a folder moves what it held to the parent and announces each move.
+  // Deleting a folder trashes what it held and announces each artifact first.
   test("deleting the folder that holds it", async () => {
     const id = await upload("private");
     const folder = server.organization.createFolder({ name: "Drafts", actorId: ownerId });
     server.organization.setArtifactOrganization(id, { folderId: folder.id, actorId: ownerId });
     await expectOwnerOnly(async () => {
-      server.organization.deleteFolder(folder.id);
+      server.trash.trashFolder(folder.id, ownerId);
       return id;
     });
   });

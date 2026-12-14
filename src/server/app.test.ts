@@ -17,7 +17,9 @@ import { createEntryStore } from "./storage/entries.ts";
 import { createOrganizationStore } from "./storage/organization.ts";
 import { createProfileStore } from "./storage/profiles.ts";
 import { createSearchStore } from "./storage/search.ts";
+import { createTrashStore } from "./storage/trash.ts";
 import { createTestServer, htmlFile, TEST_CONTENT_ORIGIN, WORKSPACE_USER } from "./testing.ts";
+import { createTrashService } from "./trash/service.ts";
 
 const cleanups: (() => void)[] = [];
 
@@ -34,9 +36,16 @@ async function createTestApp(options?: {
   const { auth, config, database } = await createTestAuth();
   const events = createEventBus();
   const artifactStore = createArtifactStore({ database, dataDir: "data" });
+  const organizationStore = createOrganizationStore(database);
   const organization = createOrganizationService({
-    store: createOrganizationStore(database),
+    store: organizationStore,
     artifactExists: (id) => artifactStore.get(id) !== null,
+    events,
+  });
+  const trash = createTrashService({
+    store: createTrashStore(database),
+    folders: organizationStore,
+    artifacts: artifactStore,
     events,
   });
   return createApp({
@@ -54,6 +63,7 @@ async function createTestApp(options?: {
       organization,
     }),
     organization,
+    trash,
     contentOrigin: TEST_CONTENT_ORIGIN,
     signingSecret: config.secret,
     events,

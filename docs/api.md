@@ -56,7 +56,11 @@ A guest gets `null` for every `email` field. The rules are in
 | `GET` | `/api/folders` | List the shared folder tree |
 | `POST` | `/api/folders` | Create a shared folder |
 | `PATCH` | `/api/folders/:id` | Rename or move a folder |
-| `DELETE` | `/api/folders/:id` | Delete a folder and preserve its contents |
+| `DELETE` | `/api/folders/:id` | Move a folder and what it holds to the trash |
+| `DELETE` | `/api/artifacts/:id` | Move an artifact to the trash |
+| `GET` | `/api/trash` | The deleted folders and artifacts the caller could read |
+| `POST` | `/api/trash/folders/:id/restore` | Restore a folder and what was deleted with it |
+| `POST` | `/api/trash/artifacts/:id/restore` | Restore an artifact |
 | `GET` | `/api/tags` | List shared tags |
 | `POST` | `/api/tags` | Create a shared tag |
 | `PATCH` | `/api/tags/:id` | Rename a tag |
@@ -305,14 +309,21 @@ directly in that folder. Counts cover only the artifacts the caller can see,
 here and for tags. `POST /api/folders` accepts `{ "name", "parentId"? }`;
 omit `parentId` for a root folder. `PATCH /api/folders/:id` accepts either or
 both fields, with `parentId: null` moving a folder to the root. A folder cannot
-be its own parent or descendant. Deleting one reparents its children and moves
-its direct artifacts to its parent, or unfiles them when it was a root.
+be its own parent or descendant. Deleting one moves it, its subfolders, and the
+artifacts in them to the trash, except private artifacts someone else created,
+which are unfiled.
+
+`GET /api/trash` returns `{ folders, artifacts }`. Each record has `trashedAt`,
+`trashedBy`, and `trashedByName`. A folder's contents are not listed apart from
+it. A restore answers `204`, or `INVALID_INPUT` when a live folder has the name
+or when the item's folder, which has teams, is still in the trash.
+[organization.md](organization.md#changes) has every rule.
 
 With `TEAMS=true`, `GET /api/folders` lists only the folders the caller can
 read; one whose parent they cannot read has `parentId: null`. Moving a folder
 that has teams, or a move that changes the teams on a folder's path, is for
-admins only, and deleting a folder that has teams is refused while it holds
-anything; both answer `FORBIDDEN`. A guest sees only the tags on artifacts they can read.
+admins only, and deleting a folder is refused when a folder inside it has teams
+the caller is not in; both answer `FORBIDDEN`. A guest sees only the tags on artifacts they can read.
 [organization.md](organization.md#changing-restricted-folders) has every
 rule.
 

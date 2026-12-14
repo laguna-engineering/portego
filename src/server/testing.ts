@@ -31,8 +31,10 @@ import { createOrganizationStore } from "./storage/organization.ts";
 import { createProfileStore } from "./storage/profiles.ts";
 import { createSearchStore } from "./storage/search.ts";
 import { createServiceAccountStore } from "./storage/service-accounts.ts";
+import { createTrashStore } from "./storage/trash.ts";
 import { createVardaOutbox, type VardaOutbox } from "./storage/varda-outbox.ts";
 import { createTeams, type TeamService } from "./teams/service.ts";
+import { createTrashService, type TrashService } from "./trash/service.ts";
 import { createVardaPresence } from "./varda/presence.ts";
 
 /** A different host from TEST_BASE_URL, which is what isolates a preview. */
@@ -59,6 +61,7 @@ export type TestServer = {
   database: Database;
   artifacts: ArtifactService;
   organization: OrganizationService;
+  trash: TrashService;
   events: EventBus;
   /** Null unless the test turned service accounts on. */
   serviceAccounts: ServiceAccountService | null;
@@ -139,9 +142,17 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.now ? { now: options.now } : {}),
   });
   const artifactStore = createArtifactStore({ database, dataDir });
+  const organizationStore = createOrganizationStore(database);
   const organization = createOrganizationService({
-    store: createOrganizationStore(database),
+    store: organizationStore,
     artifactExists: (id) => artifactStore.get(id) !== null,
+    events,
+    access,
+  });
+  const trash = createTrashService({
+    store: createTrashStore(database),
+    folders: organizationStore,
+    artifacts: artifactStore,
     events,
     access,
   });
@@ -182,6 +193,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     authConfig: config,
     artifacts,
     organization,
+    trash,
     contentOrigin: options.contentOrigin ?? TEST_CONTENT_ORIGIN,
     signingSecret: config.secret,
     events,
@@ -210,6 +222,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     database,
     artifacts,
     organization,
+    trash,
     events,
     serviceAccounts,
     teams,

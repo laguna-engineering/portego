@@ -19,8 +19,10 @@ import { createOrganizationStore } from "./storage/organization.ts";
 import { createProfileStore } from "./storage/profiles.ts";
 import { createSearchStore } from "./storage/search.ts";
 import { createServiceAccountStore } from "./storage/service-accounts.ts";
+import { createTrashStore } from "./storage/trash.ts";
 import { createVardaOutbox } from "./storage/varda-outbox.ts";
 import { createTeams } from "./teams/service.ts";
+import { createTrashService } from "./trash/service.ts";
 import { createVardaPresence } from "./varda/presence.ts";
 
 const env = parseEnv(Bun.env);
@@ -37,9 +39,17 @@ const {
   events,
 });
 const artifactStore = createArtifactStore({ database, dataDir: env.DATA_DIR });
+const organizationStore = createOrganizationStore(database);
 const organization = createOrganizationService({
-  store: createOrganizationStore(database),
+  store: organizationStore,
   artifactExists: (id) => artifactStore.get(id) !== null,
+  events,
+  access,
+});
+const trash = createTrashService({
+  store: createTrashStore(database),
+  folders: organizationStore,
+  artifacts: artifactStore,
   events,
   access,
 });
@@ -87,6 +97,7 @@ const app = createApp({
   authConfig,
   artifacts,
   organization,
+  trash,
   contentOrigin: env.CONTENT_URL,
   signingSecret: authConfig.secret,
   events,

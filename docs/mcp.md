@@ -184,7 +184,10 @@ of it has to pass the browser's `Host` through unchanged.
 | `set_artifact_status` | Mark an artifact solved or open again, archive it, or both. Records the caller as the actor. |
 | `set_artifact_visibility` | Make an artifact `private`, visible only to the caller, or `shared` again. Only the artifact's creator can change it. |
 | `list_folders` | List the shared folder tree. |
-| `create_folder`, `update_folder`, `delete_folder` | Manage shared folders. Deletion reparents children and preserves artifacts. |
+| `create_folder`, `update_folder`, `delete_folder` | Manage shared folders. Deleting a folder moves it and what it holds to the trash. |
+| `delete_artifact` | Move an artifact to the trash. |
+| `list_trash` | The deleted folders and artifacts the caller could read. |
+| `restore_folder`, `restore_artifact` | Restore a folder, with what was deleted with it, or an artifact. |
 | `list_tags` | List shared tags. |
 | `create_tag`, `update_tag`, `delete_tag` | Manage shared tags. Deletion removes assignments and preserves artifacts. |
 | `set_artifact_organization` | Set an artifact's one folder and complete tag set. |

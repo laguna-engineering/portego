@@ -31,9 +31,20 @@ it has no tags.
 
 ## Changes
 
-Deleting a tag removes its assignments and preserves every artifact. Deleting
-a folder reparents its child folders and moves artifacts filed directly in it
-to its parent. Deleting a root folder leaves those artifacts unfiled.
+Deleting a tag removes its assignments and preserves every artifact.
+
+Deleting a folder or an artifact moves it to the trash. A deleted folder takes
+its subfolders and the artifacts filed in them, except private artifacts that
+someone else created: those go to their creator's Home, unfiled. Anyone who
+could read an item before it was deleted can restore it. Restoring a folder
+brings back what was deleted with it, and nothing that was deleted earlier on
+its own. An item whose folder is still in the trash is restored at the top
+level or in Home. A trashed folder no longer holds its name, so restoring it
+next to a folder that took the name is refused until one of them is renamed.
+
+While an artifact is in the trash, every route answers as if it did not exist,
+its public link stops working, and its title can be reused. Its creator sees the
+delete and the restore in the activity feed, whatever they follow.
 
 In the app, the actions button on a folder's row in the sidebar renames the
 folder, creates a folder inside it, or moves it to the top level.
@@ -107,8 +118,11 @@ A guest:
   to its new parent.
 - Moving a folder that has teams, or a move that changes the teams on a
   folder's path, is for admins only.
-- Deleting a folder that has teams is refused while it holds artifacts or
-  folders. Otherwise they would move to its parent, which more people can read.
+- Deleting a folder is refused when a folder inside it has teams the person is
+  not in, because they cannot see what they would delete.
+- An item from a folder that has teams, or that sits under one, is not restored
+  on its own while that folder is in the trash. Home and the top level have no
+  teams, so more people would read it there. Restore the folder first.
 - Filing an artifact in a folder needs read access to that folder. A team
   member can move an artifact out of a restricted folder.
 - A team that restricts a folder cannot be deleted. Remove it from its folders

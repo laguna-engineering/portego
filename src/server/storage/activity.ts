@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { FolderScope } from "../access/reader.ts";
 import { JOIN_DISPLAY_NAME, USER_NAME } from "./names.ts";
-import { READABLE, readableBy } from "./readable.ts";
+import { READABLE, READABLE_IN_TRASH, readableBy } from "./readable.ts";
 import {
   createSubscriptionStore,
   type FollowReason,
@@ -12,6 +12,7 @@ import {
 export type StatusChange = "solved" | "reopened" | "archived" | "restored";
 export type LinkChange = "created" | "revoked";
 export type ThreadChange = "solved" | "reopened";
+export type TrashChange = "trashed" | "restored";
 
 /** Why an item reaches the user's bell. */
 export type ActivityReason =
@@ -45,6 +46,8 @@ export type Activity = {
   | { kind: "status.changed"; change: StatusChange }
   | { kind: "entry.changed"; key: string }
   | { kind: "link.changed"; change: LinkChange }
+  /** `count`: the artifacts one delete or restore changed, this one included. */
+  | { kind: "trash.changed"; change: TrashChange; count: number }
   /** `commentId` is the thread's root comment. */
   | { kind: "thread.changed"; change: ThreadChange; commentId: string }
   /**
@@ -96,7 +99,7 @@ export type ActivityStore = {
 };
 
 type Row = {
-  source: "version" | "comment" | "status" | "entry" | "link" | "thread" | "reaction";
+  source: "version" | "comment" | "status" | "entry" | "link" | "trash" | "thread" | "reaction";
   id: string;
   createdAt: number;
   actorId: string;
@@ -105,7 +108,7 @@ type Row = {
   artifactTitle: string;
   versionNumber: number | null;
   parentId: string | null;
-  change: StatusChange | LinkChange | ThreadChange | null;
+  change: StatusChange | LinkChange | TrashChange | ThreadChange | null;
   entryKey: string | null;
   ownLevel: SubscriptionLevel | null;
   ownReason: FollowReason | null;
@@ -113,8 +116,9 @@ type Row = {
   viaFolderName: string | null;
   byLevel: 0 | 1;
   inViewersThread: 0 | 1;
-  linkToCreator: 0 | 1;
+  toCreator: 0 | 1;
   seen: 0 | 1;
+  batchSize: number;
 };
 
 // Built from the rows that already record each change, so there is nothing
@@ -124,13 +128,18 @@ type Row = {
 // and the folder it came from. A folder with its own level stops its parent's.
 // The level on an artifact wins over its folder's. A change to an artifact's
 // public link reaches its creator whatever they follow: it decides who
-// outside the company can read what they made.
+// outside the company can read what they made. So does a delete or a restore,
+// and only those stay in the feed while the artifact is in the trash.
 //
 // An upload is seen by version number only. A visit to a page that still
 // shows an older version leaves the newer upload unread.
 //
 // Only reactions to the user's own comments are selected, one row per
 // comment, and no watch level reaches them.
+//
+// The changes one delete or restore made share a batch, and show as one item
+// for the newest of them that the user may see, so a large folder does not
+// push everything else out of the feed.
 const SELECT_ACTIVITY = `
   with recursive watched (folderId, level, viaId) as (
     select folderId, level, folderId from folderSubscriptions where userId = ?
@@ -140,6 +149,12 @@ const SELECT_ACTIVITY = `
     where folders.id not in (select folderId from folderSubscriptions where userId = ?)
   )
   select * from (
+  select feed.*,
+    count(*) over (partition by coalesce(feed.batch, feed.id)) as batchSize,
+    row_number() over (
+      partition by coalesce(feed.batch, feed.id) order by feed.createdAt desc, feed.id desc
+    ) as batchRank
+  from (
     select activity.*, artifacts.title as artifactTitle, ${USER_NAME} as actorName,
       artifactSubscriptions.level as ownLevel, artifactSubscriptions.reason as ownReason,
       via.id as viaFolderId, via.name as viaFolderName,
@@ -152,33 +167,39 @@ const SELECT_ACTIVITY = `
         end
       end as byLevel,
       coalesce(parentComment.authorId = ?, 0) as inViewersThread,
-      activity.source = 'link' and artifacts.createdBy = ? as linkToCreator,
+      activity.source in ('link', 'trash') and artifacts.createdBy = ? as toCreator,
       coalesce(case activity.source
         when 'version' then activity.versionNumber <= artifactReads.versionNumber
         else activity.createdAt <= artifactReads.seenAt
       end, 0) as seen
     from (
       select 'version' as source, id, createdAt, createdBy as actorId, artifactId, inApp,
-        number as versionNumber, null as parentId, null as change, null as entryKey
+        number as versionNumber, null as parentId, null as change, null as entryKey,
+        null as batch
       from artifactVersions where createdAt >= ?
       union all
-      select 'comment', id, createdAt, authorId, artifactId, inApp, null, parentId, null, null
+      select 'comment', id, createdAt, authorId, artifactId, inApp, null, parentId, null, null, null
       from artifactComments where createdAt >= ?
       union all
-      select 'status', id, createdAt, actorId, artifactId, inApp, null, null, change, null
+      select 'status', id, createdAt, actorId, artifactId, inApp, null, null, change, null, null
       from artifactStatusChanges where createdAt >= ?
       union all
-      select 'entry', activityId, notifiedAt, authorId, artifactId, inApp, null, null, null, key
+      select 'entry', activityId, notifiedAt, authorId, artifactId, inApp, null, null, null, key,
+        null
       from artifactEntries where notifiedAt >= ?
       union all
-      select 'link', id, createdAt, actorId, artifactId, inApp, null, null, change, null
+      select 'link', id, createdAt, actorId, artifactId, inApp, null, null, change, null, null
       from artifactLinkChanges where createdAt >= ?
       union all
-      select 'thread', id, createdAt, actorId, artifactId, inApp, null, commentId, change, null
+      select 'trash', id, createdAt, actorId, artifactId, inApp, null, null, change, null, batch
+      from artifactTrashChanges where createdAt >= ?
+      union all
+      select 'thread', id, createdAt, actorId, artifactId, inApp, null, commentId, change, null,
+        null
       from commentStatusChanges where createdAt >= ?
       union all
       select 'reaction', 'reaction:' || commentId, createdAt, authorId, artifactId, 1, null,
-        commentId, null, null
+        commentId, null, null, null
       from (
         select commentReactions.commentId, commentReactions.authorId, commentReactions.createdAt,
           artifactComments.artifactId,
@@ -203,10 +224,13 @@ const SELECT_ACTIVITY = `
       left join watched on watched.folderId = artifacts.folderId
       left join folders via on via.id = watched.viaId
       left join artifactComments parentComment on parentComment.id = activity.parentId
-    where not (activity.actorId = ? and activity.inApp = 1) and ${READABLE}
+    where not (activity.actorId = ? and activity.inApp = 1)
+      and (artifacts.trashedAt is null or activity.source = 'trash') and ${READABLE_IN_TRASH}
   ) feed
-  where ? or feed.byLevel or feed.inViewersThread or feed.linkToCreator
-  order by feed.createdAt desc, feed.id desc
+  where ? or feed.byLevel or feed.inViewersThread or feed.toCreator
+  ) grouped
+  where grouped.batchRank = 1
+  order by grouped.createdAt desc, grouped.id desc
   limit ?`;
 
 function reasonOf(row: Row): ActivityReason | null {
@@ -219,7 +243,7 @@ function reasonOf(row: Row): ActivityReason | null {
   }
   if (row.source === "reaction") return { kind: "reaction" };
   if (row.inViewersThread) return { kind: row.source === "thread" ? "thread" : "reply" };
-  return row.linkToCreator ? { kind: "uploaded" } : null;
+  return row.toCreator ? { kind: "uploaded" } : null;
 }
 
 type ReactionDetails = { commentBody: string; emoji: string[]; reactors: number };
@@ -243,6 +267,14 @@ function toActivity(row: Row, reactionDetails: (commentId: string) => ReactionDe
     return { ...base, kind: "entry.changed", key: row.entryKey as string };
   if (row.source === "link") {
     return { ...base, kind: "link.changed", change: row.change as LinkChange };
+  }
+  if (row.source === "trash") {
+    return {
+      ...base,
+      kind: "trash.changed",
+      change: row.change as TrashChange,
+      count: row.batchSize,
+    };
   }
   if (row.source === "thread") {
     return {
@@ -279,6 +311,7 @@ export function createActivityStore(options: { database: Database }): ActivitySt
           userId,
           userId,
           userId,
+          since,
           since,
           since,
           since,

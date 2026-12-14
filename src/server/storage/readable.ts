@@ -1,13 +1,16 @@
 import type { FolderScope, Reader } from "../access/reader.ts";
 
 /**
- * Artifacts a reader can open: shared or their own, in a folder they can read.
- * Bind `readableBy(...)` where it appears.
+ * Artifacts a reader could open if they were not in the trash: shared or their
+ * own, in a folder they can read. Bind `readableBy(...)` where it appears.
  */
-export const READABLE = `((artifacts.visibility = 'shared' or artifacts.createdBy = ?)
+export const READABLE_IN_TRASH = `((artifacts.visibility = 'shared' or artifacts.createdBy = ?)
   and ((? and artifacts.folderId is not null)
     or artifacts.folderId in (select value from json_each(?))
     or (artifacts.folderId is null and ?)))`;
+
+/** Artifacts a reader can open. Bind `readableBy(...)` where it appears. */
+export const READABLE = `(artifacts.trashedAt is null and ${READABLE_IN_TRASH})`;
 
 /** The parameters of `READABLE`. A null user reads shared artifacts only. */
 export function readableBy(
