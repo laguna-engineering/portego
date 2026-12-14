@@ -1582,6 +1582,8 @@ button.danger {
   margin: 0;
   padding: 0;
   display: grid;
+  /* A long name is cut with an ellipsis instead of widening the sidebar. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.15rem;
 }
 
@@ -1680,8 +1682,15 @@ button.danger {
   white-space: nowrap;
 }
 
+/* Every row ends with its count, so the counts line up. The space on its left
+   is for a folder's actions button, which sits there. */
 .library-count {
   margin-inline-start: auto;
+  min-width: 1.4rem;
+  padding-inline-start: 1.75rem;
+  box-sizing: content-box;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
   font-size: 0.72rem;
   font-weight: 400;
   color: var(--ink-muted);
@@ -1721,6 +1730,62 @@ button.danger {
 .library-new-actions button {
   padding: 0.25rem 0.6rem;
   font-size: 0.78rem;
+}
+
+/* Shown on the hovered, focused or selected row, and always without a mouse. */
+.library-folders .library-folder-actions {
+  position: absolute;
+  top: 50%;
+  right: 1.95rem;
+  transform: translateY(-50%);
+  padding: 0.15rem 0.3rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  opacity: 0;
+}
+
+@media (hover: none) {
+  .library-folders .library-folder-actions {
+    opacity: 1;
+  }
+}
+
+/* The sidebar clips at its right edge, so the tooltip opens to the left. */
+.icon-button.icon-only.library-folder-actions span {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.library-folders .library-folder-actions:hover,
+.library-folders .library-folder-actions[aria-expanded="true"] {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.library-folders > li:hover .library-folder-actions,
+.library-folders > li:focus-within .library-folder-actions {
+  opacity: 1;
+}
+
+.library-folders .library-folder[aria-pressed="true"] + .library-folder-actions {
+  opacity: 1;
+}
+
+.dialog.folder-dialog {
+  width: min(26rem, 100%);
+}
+
+.folder-dialog .hint,
+.folder-dialog-body p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.folder-dialog-body {
+  display: grid;
+  gap: 0.9rem;
 }
 
 .library-tags {
@@ -1936,6 +2001,17 @@ button.danger {
 .popover p {
   margin: 0;
   font-size: 0.72rem;
+}
+
+.popover.folder-menu {
+  position: fixed;
+  right: auto;
+  width: 15rem;
+}
+
+.folder-menu-danger {
+  border-top: 1px solid var(--line);
+  padding-top: 0.4rem;
 }
 
 /* On a wide window the header stays on one row whatever the fonts measure: the
@@ -3026,6 +3102,10 @@ button.danger {
   border-color: var(--line);
   border-style: dashed;
   color: var(--ink);
+}
+
+.folder-menu-danger .popover-option {
+  color: var(--danger);
 }
 
 @media (max-width: 34rem) {

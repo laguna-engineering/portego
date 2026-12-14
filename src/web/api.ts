@@ -635,6 +635,19 @@ export function setFolderParent(id: string, parentId: string | null): Promise<Fo
   }).then((body) => body.folder);
 }
 
+export function renameFolder(id: string, name: string): Promise<Folder> {
+  return request<{ folder: Folder }>(`/api/folders/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  }).then((body) => body.folder);
+}
+
+/** Subfolders and artifacts filed in the folder move to its parent. */
+export function deleteFolder(id: string): Promise<void> {
+  return request<void>(`/api/folders/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export function createTag(name: string): Promise<Tag> {
   return request<{ tag: Tag }>("/api/tags", {
     method: "POST",

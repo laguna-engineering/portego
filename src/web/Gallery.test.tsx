@@ -1058,6 +1058,45 @@ describe("watching a folder", () => {
     expect(await screen.findByRole("button", { name: "Watching" })).toBeDefined();
   });
 
+  test("renames the open folder from the pencil in its header, in the same dialog as the sidebar", async () => {
+    let folders = FOLDERS;
+    const renames: [string, unknown][] = [];
+    stubFetch((path, init) => {
+      if (path === "/api/folders/pricing" && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        renames.push([path, body]);
+        folders = folders.map((folder) =>
+          folder.id === "pricing" ? { ...folder, ...body } : folder,
+        );
+        return { body: { folder: folders.find((folder) => folder.id === "pricing") } };
+      }
+      if (path === "/api/folders") return { body: { folders, rootArtifactCount: 0 } };
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items: [], nextCursor: null } };
+    });
+    renderGallery({ folderId: "pricing" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename folder" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename folder" });
+    expect(
+      within(dialog).getByText(
+        "No other folder in Research can have the same name, in any letter case.",
+      ),
+    ).toBeDefined();
+    const input = within(dialog).getByLabelText("Folder name");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Pricing 2027{Enter}");
+
+    expect(renames).toEqual([["/api/folders/pricing", { name: "Pricing 2027" }]]);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /Pricing/ }).textContent).toBe(
+        "Research › Pricing 2027",
+      ),
+    );
+  });
+
   test("shows no folder control for all artifacts or the root", async () => {
     stubFetch(() => ({ body: { items: [], nextCursor: null } }));
     const { rerender } = renderGallery();

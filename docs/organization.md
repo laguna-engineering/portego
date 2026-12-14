@@ -35,6 +35,10 @@ Deleting a tag removes its assignments and preserves every artifact. Deleting
 a folder reparents its child folders and moves artifacts filed directly in it
 to its parent. Deleting a root folder leaves those artifacts unfiled.
 
+In the app, the actions button on a folder's row in the sidebar renames the
+folder, creates a folder inside it, moves it to the top level, or deletes it.
+The pencil button next to the open folder's name renames it too.
+
 Folder and tag rows record their creator and most recent editor. Assignments
 record who applied tags. An organization change updates the artifact timestamp,
 so the normal `updated-desc` global listing includes it.

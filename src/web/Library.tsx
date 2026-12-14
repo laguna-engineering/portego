@@ -18,8 +18,9 @@ import {
   setFolderParent,
   type Tag,
 } from "./api.ts";
+import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
 import { type FolderRow, folderAncestors, visibleFolderRows } from "./folders.ts";
-import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, HomeIcon } from "./Icons.tsx";
+import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, HomeIcon, MoreIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
 import { ROOT_FOLDER_ID } from "./router.ts";
 
@@ -179,6 +180,88 @@ function NewFolder({
   );
 }
 
+type FolderAction = "rename" | "new" | "top" | "delete";
+
+/** The menu's width, 15rem in app.css, and a height that holds all four actions. */
+const MENU_WIDTH_PX = 240;
+const MENU_HEIGHT_PX = 200;
+
+/**
+ * A folder's actions. It is placed with fixed coordinates, because the sidebar
+ * clips anything that overflows it.
+ */
+function FolderMenu({
+  folder,
+  anchor,
+  onChoose,
+  onClose,
+}: {
+  folder: Folder;
+  anchor: DOMRect;
+  onChoose: (action: FolderAction) => void;
+  onClose: () => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+
+  useEffect(() => {
+    close.current = onClose;
+  });
+
+  useEffect(() => {
+    panel.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="popover-backdrop"
+        aria-hidden="true"
+        tabIndex={-1}
+        onClick={onClose}
+      />
+      <div
+        ref={panel}
+        className="popover folder-menu"
+        role="dialog"
+        aria-label={`Actions for ${folder.name}`}
+        style={{
+          left: Math.max(8, Math.min(anchor.left, window.innerWidth - MENU_WIDTH_PX - 8)),
+          // Opens upwards when there is no room for it below the button.
+          ...(anchor.bottom + MENU_HEIGHT_PX > window.innerHeight
+            ? { bottom: window.innerHeight - anchor.top + 4 }
+            : { top: anchor.bottom + 4 }),
+        }}
+      >
+        <div className="popover-options">
+          <button type="button" className="popover-option" onClick={() => onChoose("rename")}>
+            Rename
+          </button>
+          <button type="button" className="popover-option" onClick={() => onChoose("new")}>
+            <span className="popover-option-name">New folder in {folder.name}</span>
+          </button>
+          {folder.parentId ? (
+            <button type="button" className="popover-option" onClick={() => onChoose("top")}>
+              Move to the top level
+            </button>
+          ) : null}
+        </div>
+        <div className="folder-menu-danger">
+          <button type="button" className="popover-option" onClick={() => onChoose("delete")}>
+            Delete folder
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 type Load =
   | { status: "loading" }
   | { status: "ready"; folders: Folder[]; rootArtifactCount: number; tags: Tag[] }
@@ -196,6 +279,12 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
   const dropRef = useRef<DropTarget | null>(null);
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [moveProblem, setMoveProblem] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ folder: Folder; anchor: DOMRect } | null>(null);
+  const [dialog, setDialog] = useState<{
+    action: Exclude<FolderAction, "top">;
+    folder: Folder;
+  } | null>(null);
+  const menuOpener = useRef<HTMLButtonElement | null>(null);
   const spring = useRef<{ folderId: string; timer: number } | null>(null);
   const hideButton = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
@@ -358,6 +447,23 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
     }
   }
 
+  function chooseAction(action: FolderAction) {
+    if (!menu) return;
+    const { folder } = menu;
+    setMenu(null);
+    // The dialog gives the focus back to whatever had it when it opened.
+    menuOpener.current?.focus();
+    if (action === "top") void moveFolder(folder.id, null);
+    else setDialog({ action, folder });
+  }
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    menuOpener.current?.focus();
+  }, []);
+
+  const closeDialog = useCallback(() => setDialog(null), []);
+
   /** The class for a folder button, by how the current drop relates to it. */
   function dropClass(id: string | null): string {
     if (!drop || drop.folderId !== id) return "library-folder";
@@ -505,6 +611,24 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
                         <span className="library-folder-name">{folder.name}</span>
                         <span className="library-count">{folder.artifactCount}</span>
                       </button>
+                      <button
+                        type="button"
+                        className="icon-button icon-only library-folder-actions"
+                        aria-label={`Actions for ${folder.name}`}
+                        aria-haspopup="dialog"
+                        aria-expanded={menu?.folder.id === folder.id}
+                        onClick={(event) => {
+                          menuOpener.current = event.currentTarget;
+                          setMenu(
+                            menu?.folder.id === folder.id
+                              ? null
+                              : { folder, anchor: event.currentTarget.getBoundingClientRect() },
+                          );
+                        }}
+                      >
+                        <MoreIcon />
+                        <span aria-hidden="true">Folder actions</span>
+                      </button>
                     </li>
                   );
                 })}
@@ -554,6 +678,33 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
         </div>
       </div>
 
+      {menu ? (
+        <FolderMenu
+          folder={menu.folder}
+          anchor={menu.anchor}
+          onChoose={chooseAction}
+          onClose={closeMenu}
+        />
+      ) : null}
+
+      {dialog ? (
+        <FolderActionDialog
+          action={dialog.action}
+          folder={dialog.folder}
+          folders={folders ?? []}
+          onDone={(created) => {
+            if (created?.parentId) expand([created.parentId], true);
+            void refresh(true);
+          }}
+          onDeleted={() => {
+            if (folderId === dialog.folder.id)
+              onFilter({ folderId: dialog.folder.parentId ?? ROOT_FOLDER_ID });
+            void refresh(true);
+          }}
+          onClose={closeDialog}
+        />
+      ) : null}
+
       <div className="library-rail" inert={open}>
         <button
           ref={showButton}
@@ -569,5 +720,39 @@ export function Library({ folderId, tagIds, onFilter, guest = false }: LibraryPr
         </button>
       </div>
     </nav>
+  );
+}
+
+function FolderActionDialog({
+  action,
+  folder,
+  folders,
+  onDone,
+  onDeleted,
+  onClose,
+}: {
+  action: Exclude<FolderAction, "top">;
+  folder: Folder;
+  folders: Folder[];
+  onDone: (created?: Folder) => void;
+  onDeleted: () => void;
+  onClose: () => void;
+}) {
+  const parent = folders.find((other) => other.id === folder.parentId) ?? null;
+  if (action === "rename") {
+    return (
+      <RenameFolderDialog
+        folder={folder}
+        parent={parent}
+        onRenamed={() => onDone()}
+        onClose={onClose}
+      />
+    );
+  }
+  if (action === "new") {
+    return <NewFolderDialog parent={folder} onCreated={onDone} onClose={onClose} />;
+  }
+  return (
+    <DeleteFolderDialog folder={folder} parent={parent} onDeleted={onDeleted} onClose={onClose} />
   );
 }

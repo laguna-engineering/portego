@@ -694,7 +694,7 @@ async function serve(): Promise<void> {
         "When an upload is refused with TITLE_EXISTS, ask the user whether they meant a new " +
         "version of that artifact or a separate one before uploading again. When the user names " +
         "a folder or tags, find their ids with list_folders and list_tags and pass them to the " +
-        "upload. " +
+        "upload. Rename or move a folder with update_folder. " +
         "Find what an artifact or comment says with search_artifacts. " +
         "Read the comments on an artifact with list_artifact_comments and add one with " +
         "add_artifact_comment. " +
@@ -909,6 +909,32 @@ async function serve(): Promise<void> {
       annotations: { readOnlyHint: true },
     },
     () => remoteTool("list_tags"),
+  );
+
+  server.registerTool(
+    "update_folder",
+    {
+      title: `Rename or move a ${brand.name} folder`,
+      description:
+        "Rename a shared folder, move it under another folder, or both. Find the folder's id, " +
+        "and the new parent's, with list_folders. A name must differ from the other folders in " +
+        "the same place, ignoring case.",
+      inputSchema: {
+        id: z.string().describe("The folder id."),
+        name: z.string().min(1).optional().describe("The new name."),
+        parentId: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("The id of the new parent folder, or null for the top level."),
+      },
+    },
+    ({ id, name, parentId }) =>
+      remoteTool("update_folder", {
+        id,
+        ...(name === undefined ? {} : { name }),
+        ...(parentId === undefined ? {} : { parentId }),
+      }),
   );
 
   server.registerTool(

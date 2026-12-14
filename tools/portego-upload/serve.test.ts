@@ -86,6 +86,7 @@ describe("a first run with no deployment set", () => {
       "search_artifacts",
       "sign_in",
       "submit_feedback",
+      "update_folder",
       "upload_artifact_from_path",
       "validate_artifact",
     ]);
@@ -198,6 +199,19 @@ describe("reading an artifact from a signed-in deployment", () => {
       arguments: { id: "a1", path, overwrite: true },
     });
     expect(await readFile(path, "utf8")).toBe(html);
+  });
+
+  // null is the top level, so it must reach the deployment rather than be dropped.
+  test("update_folder forwards a rename, and a move to the top level as null", async () => {
+    await reader.callTool({ name: "update_folder", arguments: { id: "f1", name: "Pricing 2027" } });
+    expect(calls.at(-1)).toEqual({
+      name: "update_folder",
+      arguments: { id: "f1", name: "Pricing 2027" },
+      authorization: "Bearer token",
+    });
+
+    await reader.callTool({ name: "update_folder", arguments: { id: "f1", parentId: null } });
+    expect(calls.at(-1)?.arguments).toEqual({ id: "f1", parentId: null });
   });
 
   test("get_artifact_markdown returns the deployment's Markdown", async () => {
