@@ -21,6 +21,35 @@ describe("parseAuthConfig", () => {
     );
   });
 
+  test("enables Microsoft and GitHub next to Google, in the order the deployment listed", () => {
+    const config = parseAuthConfig(env(), {
+      AUTH_PROVIDERS: "google,microsoft,github",
+      ...google,
+      MICROSOFT_CLIENT_ID: "id",
+      MICROSOFT_CLIENT_SECRET: "secret",
+      MICROSOFT_TENANT_ID: "organizations",
+      GITHUB_CLIENT_ID: "id",
+      GITHUB_CLIENT_SECRET: "secret",
+      ...allowed,
+    });
+    expect(publicProviders(config)).toEqual([
+      { id: "google", label: "Google" },
+      { id: "microsoft", label: "Microsoft" },
+      { id: "github", label: "GitHub" },
+    ]);
+  });
+
+  test("refuses to start when Microsoft has no tenant, instead of defaulting to any tenant", () => {
+    expect(() =>
+      parseAuthConfig(env(), {
+        AUTH_PROVIDERS: "microsoft",
+        MICROSOFT_CLIENT_ID: "id",
+        MICROSOFT_CLIENT_SECRET: "secret",
+        ...allowed,
+      }),
+    ).toThrow(/MICROSOFT_TENANT_ID/);
+  });
+
   test("refuses to start on a provider id this build does not have", () => {
     expect(() => parseAuthConfig(env(), { AUTH_PROVIDERS: "okta", ...allowed })).toThrow(/okta/);
   });

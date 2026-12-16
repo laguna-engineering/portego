@@ -371,6 +371,11 @@ describes the setup. These rules make the headers safe to read:
 
 ## Known limitations
 
+- With more than one OAuth provider enabled, a verified address from any of
+  them opens the existing account with that address. Every enabled provider is
+  therefore trusted to verify addresses for every admitted domain. With
+  Microsoft, a single-tenant setting trusts that tenant's admin, who can set any
+  address on a user in the tenant.
 - With the `proxy` provider, anyone who can reach the application directly and
   knows `AUTH_PROXY_SECRET` can sign in as any admitted identity. Keep the
   application reachable only through the proxy, and keep the secret where the
