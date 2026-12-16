@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ARTIFACT_DRAG_TYPE, LONG_PRESS_MS } from "./ArtifactCard.tsx";
 import { clearChangeMarks, Gallery } from "./Gallery.tsx";
-import type { GalleryFilters, GallerySort } from "./router.ts";
+import { type GalleryFilters, type GallerySort, ROOT_FOLDER_ID } from "./router.ts";
 import { artifact, restoreFetch, StubEventSource, stubFetch, stubFetchWith } from "./testing.ts";
 import type { Undo } from "./UndoBar.tsx";
 
@@ -778,7 +786,7 @@ describe("selecting", () => {
           },
         };
       }
-      if (path === "/api/folders") {
+      if (path.startsWith("/api/folders")) {
         return {
           body: { folders: [{ id: "lampo", name: "Lampo", parentId: null, artifactCount: 0 }] },
         };
@@ -1067,7 +1075,8 @@ describe("watching a folder", () => {
   test("names the open folder with its parents and watches it with everything below it", async () => {
     const sent: [string, unknown][] = [];
     stubFetch((path, init) => {
-      if (path === "/api/folders") return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+      if (path.startsWith("/api/folders"))
+        return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
       if (path.startsWith("/api/activity/subscriptions/")) {
         const level = init?.method === "PUT" ? JSON.parse(String(init.body)).level : null;
         if (level) sent.push([path, { level }]);
@@ -1106,7 +1115,7 @@ describe("watching a folder", () => {
         );
         return { body: { folder: folders.find((folder) => folder.id === "pricing") } };
       }
-      if (path === "/api/folders") return { body: { folders, rootArtifactCount: 0 } };
+      if (path.startsWith("/api/folders")) return { body: { folders, rootArtifactCount: 0 } };
       if (path.startsWith("/api/activity/subscriptions/")) {
         return { body: { subscription: { level: null, reason: null, inherited: null } } };
       }
@@ -1169,15 +1178,219 @@ describe("subfolders", () => {
     { id: "design", name: "Design", parentId: null, artifactCount: 4 },
   ];
 
-  function stubFolders(items: unknown[] = []) {
-    stubFetch((path) => {
-      if (path === "/api/folders") return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+  function stubFolders(items: unknown[] = [], refusals: Record<string, string> = {}) {
+    const moves: { path: string; body: unknown }[] = [];
+    stubFetch((path, init) => {
+      if (init?.method === "PATCH") {
+        moves.push({ path, body: JSON.parse(String(init.body)) });
+        const refusal = refusals[path];
+        if (refusal)
+          return { status: 403, body: { error: { code: "FORBIDDEN", message: refusal } } };
+        return { body: { artifact: artifact() } };
+      }
+      if (path.startsWith("/api/folders"))
+        return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
       if (path.startsWith("/api/activity/subscriptions/")) {
         return { body: { subscription: { level: null, reason: null, inherited: null } } };
       }
       return { body: { items, nextCursor: null } };
     });
+    return moves;
   }
+
+  function carrying(ids: string) {
+    return {
+      types: [ARTIFACT_DRAG_TYPE],
+      dropEffect: "none",
+      getData: (type: string) => (type === ARTIFACT_DRAG_TYPE ? ids : ""),
+    };
+  }
+
+  test("counts on each tile what the folder lists with the current filters", async () => {
+    const asked: string[] = [];
+    stubFetch((path) => {
+      if (path.startsWith("/api/folders")) {
+        asked.push(path);
+        const solved = path.includes("status=solved");
+        return {
+          body: {
+            folders: [
+              { id: "research", name: "Research", parentId: null, artifactCount: 0 },
+              // 3 artifacts, 2 of them archived and none solved.
+              ...[
+                ["pricing", "Pricing", 1],
+                ["q3", "Q3", 0],
+                ["benchmarks", "Benchmarks", 0],
+              ].map(([id, name, listed]) => ({
+                id,
+                name,
+                parentId: "research",
+                artifactCount: id === "pricing" ? 3 : 0,
+                listedArtifactCount: solved ? 0 : listed,
+              })),
+              { id: "inner", name: "Inner", parentId: "q3", artifactCount: 0 },
+            ],
+            rootArtifactCount: 0,
+          },
+        };
+      }
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items: [artifact()], nextCursor: null } };
+    });
+    const { rerender } = renderGallery({ folderId: "research" });
+
+    const section = await screen.findByRole("region", { name: "Folders" });
+    expect(
+      within(section)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["BenchmarksEmpty", "Pricing1 artifact", "Q31 subfolder"]);
+    expect(asked.at(-1)).toBe("/api/folders?archived=false");
+
+    rerender(
+      <Gallery
+        filters={{
+          query: "",
+          status: "solved",
+          archived: false,
+          sort: "updated-desc",
+          folderId: "research",
+          tagIds: [],
+        }}
+        onFilter={() => {}}
+        onOpen={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    // Its artifacts are all filtered out, which is not the same as empty.
+    await waitFor(() =>
+      expect(within(section).getByRole("link", { name: /^Pricing/ }).textContent).toBe(
+        "Pricing0 artifacts",
+      ),
+    );
+    expect(asked.at(-1)).toBe("/api/folders?archived=false&status=solved");
+  });
+
+  test("keeps the counts of the newest filters when an older answer arrives last", async () => {
+    let answerOpen: (() => void) | null = null;
+    stubFetchWith(async (path) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+      if (path.startsWith("/api/folders")) {
+        const listed = path.includes("status=open") ? 5 : 2;
+        const body = {
+          folders: [
+            { id: "research", name: "Research", parentId: null, artifactCount: 0 },
+            {
+              id: "pricing",
+              name: "Pricing",
+              parentId: "research",
+              artifactCount: 7,
+              listedArtifactCount: listed,
+            },
+          ],
+          rootArtifactCount: 0,
+        };
+        if (listed === 5) await new Promise<void>((resolve) => (answerOpen = resolve));
+        return json(body);
+      }
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return json({ subscription: { level: null, reason: null, inherited: null } });
+      }
+      return json({ items: [artifact()], nextCursor: null });
+    });
+    const filters = (status: "open" | "solved") => ({
+      query: "",
+      status,
+      archived: false,
+      sort: "updated-desc" as const,
+      folderId: "research",
+      tagIds: [],
+    });
+    const { rerender } = render(
+      <Gallery
+        filters={filters("open")}
+        onFilter={() => {}}
+        onOpen={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    rerender(
+      <Gallery
+        filters={filters("solved")}
+        onFilter={() => {}}
+        onOpen={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    const pricing = await screen.findByRole("link", { name: /^Pricing/ });
+    expect(pricing.textContent).toBe("Pricing2 artifacts");
+
+    await waitFor(() => expect(answerOpen).not.toBeNull());
+    await act(async () => answerOpen?.());
+    expect(screen.getByRole("link", { name: /^Pricing/ }).textContent).toBe("Pricing2 artifacts");
+  });
+
+  test("lists the top-level folders on Home, and no folders under All artifacts", async () => {
+    stubFolders([artifact()]);
+    const { unmount } = renderGallery({ folderId: ROOT_FOLDER_ID });
+
+    const section = await screen.findByRole("region", { name: "Folders" });
+    expect(
+      within(section)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Design4 artifacts", "Research3 subfolders"]);
+    unmount();
+
+    renderGallery({ folderId: null });
+    await screen.findByText("Sales chart");
+    expect(screen.queryByRole("region", { name: "Folders" })).toBeNull();
+  });
+
+  test("files the cards dropped on a tile in that folder, highlighted while they are held there", async () => {
+    const moves = stubFolders([
+      artifact({ id: "a1", title: "Sales chart" }),
+      artifact({ id: "a2", title: "Churn" }),
+    ]);
+    renderGallery({ folderId: "research" });
+    const pricing = await screen.findByRole("link", { name: /^Pricing/ });
+    await screen.findByText("Churn");
+
+    const over = createEvent.dragOver(pricing, { dataTransfer: carrying("a1,a2") });
+    fireEvent(pricing, over);
+    expect(pricing.className).toContain("drop-target");
+    // Without "move" the dragged card keeps the selection after the drop.
+    expect((over as DragEvent).dataTransfer?.dropEffect).toBe("move");
+    fireEvent.drop(pricing, { dataTransfer: carrying("a1,a2") });
+
+    expect(pricing.className).not.toContain("drop-target");
+    await waitFor(() =>
+      expect(moves).toEqual([
+        { path: "/api/artifacts/a1/organization", body: { folderId: "pricing" } },
+        { path: "/api/artifacts/a2/organization", body: { folderId: "pricing" } },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByText("Churn")).toBeNull());
+  });
+
+  test("says why a drop on a tile was refused, and keeps that card", async () => {
+    stubFolders([artifact({ id: "a1", title: "Sales chart" })], {
+      "/api/artifacts/a1/organization": "A guest can only file artifacts in a team's folder.",
+    });
+    renderGallery({ folderId: "research" });
+    const pricing = await screen.findByRole("link", { name: /^Pricing/ });
+    await screen.findByText("Sales chart");
+
+    fireEvent.dragOver(pricing, { dataTransfer: carrying("a1") });
+    fireEvent.drop(pricing, { dataTransfer: carrying("a1") });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "A guest can only file artifacts in a team's folder.",
+    );
+    expect(screen.getByText("Sales chart")).toBeDefined();
+  });
 
   test("lists the open folder's own subfolders in alphabetical order, whatever their letter case, with what each holds", async () => {
     stubFolders([artifact()]);

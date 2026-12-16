@@ -310,7 +310,10 @@ Versions uploaded before Portego recorded this report false.
 `GET /api/folders` returns the shared folders as a flat array. Each record has
 `id`, `name`, `parentId`, timestamps, and `artifactCount` for artifacts filed
 directly in that folder. Counts cover only the artifacts the caller can see,
-here and for tags. `POST /api/folders` accepts `{ "name", "parentId"? }`;
+here and for tags. `artifactCount` includes solved and archived artifacts. With
+`status` (`open` or `solved`) or `archived` (`true` or `false`) in the query,
+each record also has `listedArtifactCount`: how many of them
+`GET /api/artifacts?folderId=<id>` lists with the same filters. `POST /api/folders` accepts `{ "name", "parentId"? }`;
 omit `parentId` for a root folder. `PATCH /api/folders/:id` accepts either or
 both fields, with `parentId: null` moving a folder to the root. A folder cannot
 be its own parent or descendant. Deleting one moves it, its subfolders, and the

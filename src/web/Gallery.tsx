@@ -7,6 +7,7 @@ import {
   fetchArtifacts,
   fetchFolders,
   restoreArtifacts,
+  setArtifactOrganization,
   setArtifactStatus,
 } from "./api.ts";
 import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
@@ -107,6 +108,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   const atRoot = folderId === ROOT_FOLDER_ID && tagKey === "";
   const filtered = folderId !== null || tagKey !== "";
   const watchedFolderId = folderId !== null && folderId !== ROOT_FOLDER_ID ? folderId : null;
+  // Home lists the top-level folders, an open folder its subfolders.
+  const showsFolders = atRoot || watchedFolderId !== null;
   const sortId = useId();
   const [items, setItems] = useState<Artifact[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -128,13 +131,22 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   const section = useRef<HTMLElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const [folders, setFolders] = useState<Folder[] | null>(null);
+  const [dropProblem, setDropProblem] = useState<string | null>(null);
 
+  const folderRequest = useRef(0);
   const loadFolders = useCallback(() => {
-    if (!watchedFolderId) return;
-    fetchFolders().then(setFolders, () => {
-      // The header and subfolders stay as they were. The next folder change tries again.
-    });
-  }, [watchedFolderId]);
+    if (!showsFolders) return;
+    // The counts depend on the filters, so an answer for older filters is dropped.
+    const attempt = ++folderRequest.current;
+    fetchFolders({ status, archived }).then(
+      (loaded) => {
+        if (attempt === folderRequest.current) setFolders(loaded);
+      },
+      () => {
+        // The header and subfolders stay as they were. The next folder change tries again.
+      },
+    );
+  }, [showsFolders, status, archived]);
 
   useEffect(loadFolders, [loadFolders]);
 
@@ -189,7 +201,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   useLiveEvents((event) => {
     // An entry changes nothing a card shows, and a comment changes only its own card.
     if (event.type === "entry.changed") return;
-    // The same events that refresh the sidebar, so a tile and its sidebar row agree.
+    // The same events that refresh the sidebar, so the tiles and the header stay current.
     if (event.type !== "comment.changed") loadFolders();
     if (event.type === "comment.changed" && !items.some((item) => item.id === event.artifactId)) {
       return;
@@ -354,9 +366,31 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   const watchedFolder = folders?.find((folder) => folder.id === watchedFolderId);
   // The counts ignore a search or tag, so the subfolders show only while browsing.
   const children =
-    watchedFolder && folders && query.trim() === "" && tagKey === ""
-      ? subfolders(watchedFolder.id, folders)
+    folders && (atRoot || watchedFolder) && query.trim() === "" && tagKey === ""
+      ? subfolders(watchedFolder?.id ?? null, folders)
       : [];
+
+  async function dropOnFolder(target: string, ids: string[]) {
+    setDropProblem(null);
+    const results = await Promise.allSettled(
+      ids.map((id) => setArtifactOrganization(id, { folderId: target })),
+    );
+    const movedIds = ids.filter((_, index) => results[index]?.status === "fulfilled");
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) {
+      setDropProblem(
+        failure.reason instanceof ApiError
+          ? failure.reason.message
+          : "Could not move the artifact.",
+      );
+    }
+    if (movedIds.length > 0) {
+      // A gallery past its first page does not reload on the live event, so
+      // the moved cards leave it here.
+      setItems((current) => current.filter((item) => !movedIds.includes(item.id)));
+      loadFolders();
+    }
+  }
   const folderHref = (id: string) => galleryPath({ ...filters, folderId: id });
   const openFolder = (id: string) => onFilter({ folderId: id });
 
@@ -374,7 +408,17 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
         </div>
       ) : null}
 
-      <Subfolders items={children} href={folderHref} onOpen={openFolder} />
+      <Subfolders
+        items={children}
+        href={folderHref}
+        onOpen={openFolder}
+        onDropArtifacts={(target, ids) => void dropOnFolder(target, ids)}
+      />
+      {dropProblem ? (
+        <p className="problem" role="alert">
+          {dropProblem}
+        </p>
+      ) : null}
 
       <div className="filters">
         <fieldset className="chips">

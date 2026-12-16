@@ -13,7 +13,12 @@ export type Folder = {
   updatedAt: Date;
   /** Counts only the artifacts the viewer the folder was read for can see. */
   artifactCount: number;
+  /** Of `artifactCount`, the ones a list with these filters shows. Set when asked for. */
+  listedArtifactCount?: number;
 };
+
+/** The filters of an artifact list, for counting what it would show in each folder. */
+export type ListedFilters = { status: "open" | "solved" | null; includeArchived: boolean };
 
 export type Tag = {
   id: string;
@@ -43,7 +48,7 @@ export type ArtifactOrganizationInput = {
  * filtered by the caller, except where a method says otherwise.
  */
 export type OrganizationStore = {
-  listFolders: (reader: Reader) => Folder[];
+  listFolders: (reader: Reader, listed?: ListedFilters) => Folder[];
   /** Artifacts the reader can see that are filed in no folder. */
   countUnfiled: (reader: Reader) => number;
   getFolder: (id: string, reader: Reader) => Folder | null;
@@ -142,13 +147,33 @@ export function createOrganizationStore(database: Database): OrganizationStore {
       return row.count;
     },
 
-    listFolders(reader) {
+    listFolders(reader, listed) {
+      const readable = readableBy(reader.userId, reader);
+      const order =
+        "where folders.trashedAt is null order by folders.name collate nocase, folders.id";
+      if (!listed) {
+        return (database.query(`${SELECT_FOLDER} ${order}`).all(...readable) as FolderRow[]).map(
+          toFolder,
+        );
+      }
       const rows = database
         .query(
-          `${SELECT_FOLDER} where folders.trashedAt is null
-           order by folders.name collate nocase, folders.id`,
+          `select folders.*,
+             (select count(*) from artifacts
+               where artifacts.folderId = folders.id and ${READABLE}) as artifactCount,
+             (select count(*) from artifacts
+               where artifacts.folderId = folders.id and ${READABLE}
+                 and (? is null or artifacts.status = ?)
+                 and (? or artifacts.archivedAt is null)) as listedArtifactCount
+           from folders ${order}`,
         )
-        .all(...readableBy(reader.userId, reader)) as FolderRow[];
+        .all(
+          ...readable,
+          ...readable,
+          listed.status,
+          listed.status,
+          listed.includeArchived ? 1 : 0,
+        ) as FolderRow[];
       return rows.map(toFolder);
     },
 

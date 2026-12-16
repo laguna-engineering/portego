@@ -11,12 +11,26 @@ export function organizationRoutes(
   const admins = options.admins ?? [];
   const routes = new Hono<AppEnv>();
 
-  routes.get("/folders", requireUser, (c) =>
-    c.json({
-      folders: service.folders(currentUser(c).id),
+  // With `status` or `archived`, each folder also counts what an artifact list
+  // with those filters shows in it, as `listedArtifactCount`.
+  routes.get("/folders", requireUser, (c) => {
+    const status = c.req.query("status");
+    const archived = c.req.query("archived");
+    if (status !== undefined && !isStatus(status)) {
+      throw new ServiceError("INVALID_INPUT", "status must be open or solved.");
+    }
+    if (archived !== undefined && archived !== "true" && archived !== "false") {
+      throw new ServiceError("INVALID_INPUT", "archived must be true or false.");
+    }
+    const listed =
+      status === undefined && archived === undefined
+        ? undefined
+        : { status: status ?? null, includeArchived: archived === "true" };
+    return c.json({
+      folders: service.folders(currentUser(c).id, listed),
       rootArtifactCount: service.rootArtifactCount(currentUser(c).id),
-    }),
-  );
+    });
+  });
 
   routes.post("/folders", requireUser, async (c) => {
     const body = await readJson(c.req.raw);
@@ -72,4 +86,8 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
   } catch {
     throw new ServiceError("INVALID_INPUT", "Send a JSON object.");
   }
+}
+
+function isStatus(value: string): value is "open" | "solved" {
+  return value === "open" || value === "solved";
 }
