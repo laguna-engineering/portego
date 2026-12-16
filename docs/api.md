@@ -64,6 +64,7 @@ A guest gets `null` for every `email` field. The rules are in
 | `POST` | `/api/trash/artifacts/restore` | Restore several artifacts as one restore |
 | `POST` | `/api/trash/folders/:id/restore` | Restore a folder and what was deleted with it |
 | `POST` | `/api/trash/artifacts/:id/restore` | Restore an artifact |
+| `POST` | `/api/trash/empty` | Delete everything in the trash for good (admins) |
 | `GET` | `/api/tags` | List shared tags |
 | `POST` | `/api/tags` | Create a shared tag |
 | `PATCH` | `/api/tags/:id` | Rename a tag |
@@ -327,6 +328,9 @@ take `{ "ids": [...] }`, up to 200, and act on all of them or none.
 `artifactCount`; an artifact has `folderName`. A name is null when the caller
 cannot read that folder. A folder's contents are not listed apart from it. A restore answers `204`, or `INVALID_INPUT` when a live folder has the name
 or when the item's folder, which has teams, is still in the trash.
+`POST /api/trash/empty` is for admins only and answers `403` to anyone else. It
+deletes every trashed folder and artifact for good, including the ones the
+admin cannot read, and returns `{ folderCount, artifactCount }`.
 [organization.md](organization.md#changes) has every rule.
 
 With `TEAMS=true`, `GET /api/folders` lists only the folders the caller can

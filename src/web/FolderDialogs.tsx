@@ -13,6 +13,7 @@ import {
   createFolder,
   deleteArtifacts,
   deleteFolder,
+  emptyTrash,
   type Folder,
   type FolderDeletion,
   fetchFolderDeletion,
@@ -348,7 +349,7 @@ export function DeleteFolderDialog({
         </>
       )}
       <p className="hint">
-        Anyone who could read them can restore them from the trash.
+        Anyone who could read them can restore them from the trash within 30 days.
         {preview && preview.othersArtifactCount > 0
           ? " The people who made them see the delete in their activity."
           : ""}
@@ -384,8 +385,35 @@ export function DeleteArtifactsDialog({
           : "They go to the trash, and their public links stop working."}
       </p>
       <p className="hint">
-        Anyone who could read {one ? "it" : "them"} can restore {one ? "it" : "them"} from the
-        trash.
+        Anyone who could read {one ? "it" : "them"} can restore {one ? "it" : "them"} from the trash
+        within 30 days.
+      </p>
+    </DeleteDialog>
+  );
+}
+
+/** Empties the whole trash, including what the admin's own list does not show. */
+export function EmptyTrashDialog({
+  onEmptied,
+  onClose,
+}: {
+  onEmptied: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <DeleteDialog
+      title="Empty the trash"
+      confirmLabel="Delete for good"
+      failure="Could not empty the trash."
+      onConfirm={async () => {
+        await emptyTrash();
+        onEmptied();
+      }}
+      onClose={onClose}
+    >
+      <p>
+        Everything in the trash is deleted for good, including items deleted by people whose work
+        you cannot read. This cannot be undone.
       </p>
     </DeleteDialog>
   );

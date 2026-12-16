@@ -46,6 +46,7 @@ async function createTestApp(options?: {
     store: createTrashStore(database),
     folders: organizationStore,
     artifacts: artifactStore,
+    dataDir: "data",
     events,
   });
   return createApp({

@@ -35,6 +35,11 @@ function stubTrash(refusals: Record<string, string> = {}) {
   stubFetch((path, init) => {
     if (init?.method === "POST") {
       restored.push(path);
+      if (path === "/api/trash/empty") {
+        folders = [];
+        artifacts = [];
+        return { body: { folderCount: 1, artifactCount: 1 } };
+      }
       const refusal = refusals[path];
       if (refusal)
         return { status: 400, body: { error: { code: "INVALID_INPUT", message: refusal } } };
@@ -48,6 +53,28 @@ function stubTrash(refusals: Record<string, string> = {}) {
 }
 
 describe("the trash", () => {
+  test("offers an admin to empty it, after a confirmation that it cannot be undone", async () => {
+    const posted = stubTrash();
+    render(<Trash admin />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Empty trash" }));
+    const dialog = screen.getByRole("dialog", { name: "Empty the trash" });
+    expect(within(dialog).getByText(/This cannot be undone/)).toBeDefined();
+    expect(posted).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete for good" }));
+
+    expect(posted).toEqual(["/api/trash/empty"]);
+    expect(await screen.findByText("The trash is empty.")).toBeDefined();
+  });
+
+  test("offers no way to empty it to someone who is not an admin", async () => {
+    stubTrash();
+    render(<Trash />);
+
+    await screen.findByText("Reports");
+    expect(screen.queryByRole("button", { name: "Empty trash" })).toBeNull();
+  });
+
   test("lists what was deleted, where it was, and who deleted it", async () => {
     stubTrash();
     render(<Trash />);

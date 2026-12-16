@@ -703,6 +703,11 @@ export function restoreFolder(id: string): Promise<void> {
   });
 }
 
+/** Deletes everything in the trash for good. For admins. */
+export function emptyTrash(): Promise<{ folderCount: number; artifactCount: number }> {
+  return request("/api/trash/empty", { method: "POST" });
+}
+
 export function restoreArtifacts(ids: string[]): Promise<void> {
   return request<void>("/api/trash/artifacts/restore", {
     method: "POST",

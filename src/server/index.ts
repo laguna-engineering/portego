@@ -50,6 +50,7 @@ const trash = createTrashService({
   store: createTrashStore(database),
   folders: organizationStore,
   artifacts: artifactStore,
+  dataDir: env.DATA_DIR,
   events,
   access,
 });
@@ -141,3 +142,18 @@ artifacts
     }
   })
   .catch((cause) => console.error("Indexing versions for search failed:", cause));
+
+const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const purgeTrash = () =>
+  trash
+    .purgeExpired()
+    .then(({ folderCount, artifactCount }) => {
+      if (folderCount + artifactCount > 0) {
+        console.log(
+          `Purged ${artifactCount} artifact(s) and ${folderCount} folder(s) from the trash.`,
+        );
+      }
+    })
+    .catch((cause) => console.error("Purging the trash failed:", cause));
+void purgeTrash();
+setInterval(purgeTrash, PURGE_INTERVAL_MS);

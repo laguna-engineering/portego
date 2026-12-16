@@ -3,6 +3,7 @@ import { type AccessService, OPEN_ACCESS } from "../access/service.ts";
 import { ServiceError } from "../artifacts/errors.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { ArtifactStore } from "../storage/artifacts.ts";
+import { removeContent, removeImage } from "../storage/content.ts";
 import type { OrganizationStore } from "../storage/organization.ts";
 import type { TrashStore } from "../storage/trash.ts";
 
@@ -54,7 +55,17 @@ export type TrashService = {
   restoreFolder: (id: string, actorId: string, options?: InApp) => void;
   /** All or none, as one restore. */
   restoreArtifacts: (ids: string[], actorId: string, options?: InApp) => void;
+  /** Deletes for good, with their files, what has been in the trash longer than the retention. */
+  purgeExpired: () => Promise<PurgeSummary>;
+  /** Deletes everything in the trash for good, whoever can read it. For admins. */
+  empty: () => Promise<PurgeSummary>;
 };
+
+/** How long a deleted item stays in the trash. */
+export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** What a purge deleted for good. */
+export type PurgeSummary = { folderCount: number; artifactCount: number };
 
 /** Done in the web app, so the actor's own feed leaves it out. */
 type InApp = { inApp?: boolean };
@@ -63,6 +74,8 @@ export function createTrashService(options: {
   store: TrashStore;
   folders: OrganizationStore;
   artifacts: ArtifactStore;
+  /** Where the stored files of purged artifacts are. */
+  dataDir: string;
   events?: EventBus;
   access?: AccessService;
   now?: () => number;
@@ -121,7 +134,29 @@ export function createTrashService(options: {
     return subtree;
   };
 
+  // Rows go first, in one transaction, then the files. A failed file removal
+  // leaves an orphan file, which the reconciliation report lists.
+  const purge = async (cutoff: number): Promise<PurgeSummary> => {
+    const purged = store.purge(cutoff);
+    if (purged.keptFolderIds.length > 0) {
+      console.warn(
+        `Purge kept ${purged.keptFolderIds.length} expired folder(s) that still hold something: ${purged.keptFolderIds.join(", ")}`,
+      );
+    }
+    const removals = [
+      ...purged.versionKeys.map((key) => () => removeContent(options.dataDir, key)),
+      ...purged.imageKeys.map((key) => () => removeImage(options.dataDir, key)),
+    ];
+    for (const remove of removals) {
+      await remove().catch((cause) => console.error("Removing a purged file failed:", cause));
+    }
+    return { folderCount: purged.folderIds.length, artifactCount: purged.artifactIds.length };
+  };
+
   return {
+    purgeExpired: () => purge(now() - TRASH_RETENTION_MS),
+    empty: () => purge(Number.MAX_SAFE_INTEGER),
+
     previewFolder(id, actorId) {
       const reader = readerOf(actorId);
       const subtree = deletableSubtree(id, reader);
