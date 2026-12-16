@@ -45,6 +45,7 @@ const KEEPS_PANEL_OPEN = [
   ".masthead-menu",
   ".masthead-menu-backdrop",
   ".masthead-notices",
+  ".comment-guide",
 ].join(", ");
 
 /**

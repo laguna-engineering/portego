@@ -30,6 +30,7 @@ import {
   useVersions,
   useViewedVersion,
 } from "./artifact-state.ts";
+import { CommentGuide } from "./CommentGuide.tsx";
 import { COMMENTS_PANEL_ID, CommentsPanel } from "./CommentsPanel.tsx";
 import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
 import { useFaviconDot } from "./favicon.ts";
@@ -388,7 +389,7 @@ function handleBridgeMessage(message: BridgeMessage, handlers: BridgeHandlers) {
     void handlers.onEntry(message.key, message.type === "set" ? { value: message.value } : null);
   } else if (message.type === "found") {
     handlers.onFound({ count: message.count, index: message.index, more: message.more });
-  } else {
+  } else if (message.type === "focus") {
     handlers.onFocus(message.id);
   }
 }
@@ -1046,6 +1047,14 @@ export function ArtifactFull({
           onCompare={setComparing}
           onPreview={(preview) => setFromMarkdown(preview.fromMarkdown)}
         />
+        {panelOpen && view === "preview" && !(compareFrom && compareTo) ? (
+          <CommentGuide
+            frameRef={frameRef}
+            highlights={highlights}
+            focusedId={focusedId}
+            onReveal={revealComment}
+          />
+        ) : null}
         <SelectionOverlay
           live={live}
           view={view}

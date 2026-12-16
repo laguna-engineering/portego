@@ -116,7 +116,38 @@ export const BRIDGE_SCRIPT = `(() => {
     CSS.highlights.set("portego-comment", all);
     CSS.highlights.set("portego-comment-active", active);
     CSS.highlights.set("portego-comment-solved", solved);
+    reportLayout();
   }
+
+  // Where each comment's passage is in the document, and which part of the
+  // document is on screen, for the guide beside the scrollbar. In fractions of
+  // the document's height. Sent only in comment mode, while the panel is open.
+  let layoutFrame = 0;
+  function reportLayout() {
+    if (!mode || layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = 0;
+      const root = document.scrollingElement || document.documentElement;
+      const total = root.scrollHeight;
+      if (!mode || !total) return;
+      const fraction = (value) => Math.min(1, Math.max(0, value / total));
+      const marks = [];
+      for (const [id, range] of ranges) {
+        // A passage that is not rendered, such as one in a closed <details>.
+        if (range.getClientRects().length === 0) continue;
+        const box = range.getBoundingClientRect();
+        marks.push({ id, top: fraction(box.top + window.scrollY), height: fraction(box.height) });
+      }
+      send({
+        type: "layout",
+        marks,
+        top: fraction(window.scrollY),
+        height: fraction(root.clientHeight),
+      });
+    });
+  }
+  window.addEventListener("scroll", reportLayout, { passive: true });
+  window.addEventListener("resize", reportLayout);
 
   // Find matches what a reader can see, so script, style, and hidden text are
   // left out. Case, accents, and runs of whitespace do not matter.
@@ -404,6 +435,7 @@ export const BRIDGE_SCRIPT = `(() => {
     if (message.type === "mode") {
       mode = message.enabled === true;
       document.documentElement.style.cursor = mode ? "text" : "";
+      reportLayout();
     } else if (message.type === "highlights") {
       anchors = Array.isArray(message.anchors) ? message.anchors : [];
       paint(null);
@@ -454,6 +486,8 @@ export const BRIDGE_SCRIPT = `(() => {
   });
   const watch = () => {
     if (document.body) observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    // The document's height also changes without a mutation, as images load.
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(reportLayout).observe(document.documentElement);
     land();
     send({ type: "ready" });
   };

@@ -129,6 +129,42 @@ describe("readBridgeMessage", () => {
     expect(readBridgeMessage({ portego: 1, type: "hash", hash })).toBeNull();
   });
 
+  test("accepts where the comments are, in fractions of the document's height", () => {
+    const layout = {
+      type: "layout" as const,
+      marks: [{ id: "comment-1", top: 0.4, height: 0.01 }],
+      top: 0.2,
+      height: 0.3,
+    };
+    expect(readBridgeMessage({ portego: 1, ...layout })).toEqual(layout);
+  });
+
+  test("refuses a layout with a mark the guide could not place", () => {
+    const layout = (mark: unknown) => ({
+      portego: 1,
+      type: "layout",
+      marks: [mark],
+      top: 0,
+      height: 0.5,
+    });
+    // Off the strip, not a number, an over-long id, or no id at all.
+    for (const mark of [
+      { id: "c", top: 1.5, height: 0 },
+      { id: "c", top: Number.NaN, height: 0 },
+      { id: "c".repeat(101), top: 0, height: 0 },
+      { top: 0, height: 0 },
+      null,
+    ]) {
+      expect(readBridgeMessage(layout(mark))).toBeNull();
+    }
+    const tooMany = Array.from({ length: 1001 }, (_, index) => ({
+      id: `c${index}`,
+      top: 0,
+      height: 0,
+    }));
+    expect(readBridgeMessage({ ...layout(null), marks: tooMany })).toBeNull();
+  });
+
   test("ignores a message of a type the bridge does not know", () => {
     expect(readBridgeMessage({ portego: 1, type: "eval" })).toBeNull();
   });
