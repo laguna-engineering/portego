@@ -15,6 +15,7 @@
   --diff-added-mark: #5d8a4e;
   --diff-removed-mark: #b5583c;
   --diff-changed-mark: #4a7180;
+  --comment-mark: #c99a45;
 
   --mark-1: #4c7568;
   --mark-2: #5d7a54;
@@ -48,6 +49,7 @@
     --diff-added-mark: #7fb06c;
     --diff-removed-mark: #d99f83;
     --diff-changed-mark: #8fb5c4;
+    --comment-mark: #8fb5c4;
   }
 }
 
@@ -2546,6 +2548,10 @@ button.danger {
   .panel-open > .full-text {
     margin-right: 24rem;
   }
+
+  .panel-open:has(> .comment-guide) > .preview-full {
+    margin-right: calc(24rem + 0.9rem);
+  }
 }
 
 @media (min-width: 60rem) and (prefers-reduced-motion: no-preference) {
@@ -2655,6 +2661,53 @@ button.danger {
 
 .diff-minimap-mark.changed {
   background: var(--diff-changed-mark);
+}
+
+/* Beside the artifact's scrollbar, so each mark is level with the scrollbar
+   thumb when its passage is on screen. Below 60rem the panel covers it. */
+.comment-guide {
+  display: none;
+}
+
+@media (min-width: 60rem) {
+  .comment-guide {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 24rem;
+    width: 0.9rem;
+    border-left: 1px solid var(--line);
+    background: var(--surface-sunken);
+  }
+}
+
+.comment-guide-viewport {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  pointer-events: none;
+}
+
+.comment-guide-mark {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  min-height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 1px;
+  background: var(--comment-mark);
+}
+
+.comment-guide-mark:hover,
+.comment-guide-mark.active {
+  outline: 1px solid var(--ink);
+}
+
+.comment-guide-mark.solved {
+  background: color-mix(in srgb, var(--ink-muted) 50%, transparent);
 }
 
 .diff-title {

@@ -1060,6 +1060,84 @@ describe("comments panel", () => {
   });
 });
 
+describe("comment guide", () => {
+  function twoComments(path: string) {
+    if (!path.endsWith("/comments")) return answer(path);
+    const comment = (id: string, quote: string) => ({
+      id,
+      body: "See this",
+      createdAt: new Date().toISOString(),
+      author: { id: "user-2", name: "Someone", email: "s@x.test" },
+      anchor: { quote, prefix: "", suffix: "" },
+      parentId: null,
+      reactions: [],
+    });
+    return {
+      body: {
+        readIds: [],
+        comments: [comment("comment-1", "near the end"), comment("comment-2", "near the top")],
+      },
+    };
+  }
+
+  const layout = {
+    type: "layout",
+    marks: [
+      { id: "comment-1", top: 0.8, height: 0.01 },
+      { id: "comment-2", top: 0.1, height: 0.02 },
+      // Not a comment the reader sees, so the guide leaves it out.
+      { id: "comment-9", top: 0.5, height: 0.01 },
+    ],
+    top: 0,
+    height: 0.25,
+  };
+
+  test("marks where each comment is and reveals the one clicked", async () => {
+    stubFetch(twoComments);
+    renderFull();
+    const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
+    const sent = stubPostMessage(frame);
+    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await screen.findByText("near the top");
+
+    await sendFromFrame(frame, layout);
+
+    const guide = await screen.findByRole("navigation", { name: "Comments in the artifact" });
+    const marks = within(guide).getAllByRole("button");
+    // In the order they appear in the document, where the frame put them.
+    expect(marks.map((mark) => mark.getAttribute("aria-label"))).toEqual([
+      "Comment 1 of 2",
+      "Comment 2 of 2",
+    ]);
+    expect(marks[0]?.style.top).toBe("10%");
+    expect(marks[1]?.style.top).toBe("80%");
+
+    await userEvent.click(marks[1] as HTMLElement);
+
+    expect(sent).toContainEqual({ portego: 1, type: "reveal", id: "comment-1" });
+    expect(marks[1]?.getAttribute("aria-current")).toBe("true");
+
+    // A mark is a few pixels tall, so a click that misses it lands on the strip.
+    await userEvent.click(guide);
+    expect(screen.getByRole("dialog", { name: "Versions and comments" })).toBeDefined();
+  });
+
+  test("is not shown while the panel is closed or when the artifact does not scroll", async () => {
+    stubFetch(twoComments);
+    renderFull();
+    const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
+    await screen.findByRole("button", { name: "Versions & comments" });
+
+    await sendFromFrame(frame, layout);
+    expect(screen.queryByRole("navigation", { name: "Comments in the artifact" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Versions & comments" }));
+    await screen.findByText("near the top");
+    await sendFromFrame(frame, { ...layout, top: 0, height: 1 });
+    expect(screen.queryByRole("navigation", { name: "Comments in the artifact" })).toBeNull();
+  });
+});
+
 describe("links to a match in the text", () => {
   test("open the search on the artifact and find the match once the artifact is listening", async () => {
     stubFetch(answer);

@@ -1007,6 +1007,70 @@ describe("the whole flow in a browser", () => {
     await context.close();
   });
 
+  test("marks where the comments are beside the scrollbar and scrolls to one", async () => {
+    const filler = "<p>Filler.</p>".repeat(150);
+    const id = await uploadArtifact(app, {
+      title: "Long read",
+      html: `<!doctype html><html><head><title>t</title></head><body>${filler}<p>The last word.</p></body></html>`,
+    });
+
+    const context = await app.signedIn();
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1400, height: 800 });
+    await page.goto(`${app.server.origin}/a/${id}`);
+    const frame = page.frameLocator('iframe[title="Preview of Long read"]');
+    await frame.locator("p").first().waitFor();
+    await page.evaluate(async (artifactId) => {
+      await fetch(`/api/artifacts/${artifactId}/comments`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          body: "Ends abruptly.",
+          anchor: { quote: "The last word.", prefix: "", suffix: "" },
+        }),
+      });
+    }, id);
+    await page.reload();
+    await frame.locator("p").first().waitFor();
+
+    await page.getByRole("button", { name: "Versions & comments" }).click();
+    const guide = page.getByRole("navigation", { name: "Comments in the artifact" });
+    const mark = guide.getByRole("button", { name: "Comment 1 of 1" });
+    await mark.waitFor();
+
+    // The passage is at the end of the document, so its mark is at the bottom
+    // of the strip, level with where the scrollbar thumb ends.
+    const guideBox = await guide.boundingBox();
+    const markBox = await mark.boundingBox();
+    if (!guideBox || !markBox) throw new Error("the guide is not laid out");
+    expect((markBox.y - guideBox.y) / guideBox.height).toBeGreaterThan(0.9);
+
+    await mark.click();
+    const scrolled = () => frame.locator("body").evaluate(() => window.scrollY);
+    const deadline = Date.now() + 5000;
+    while ((await scrolled()) === 0 && Date.now() < deadline) await page.waitForTimeout(100);
+    expect(await scrolled()).toBeGreaterThan(0);
+
+    // The band for the part on screen now covers the mark, as the scrollbar
+    // thumb does. The strip starts where the artifact, and its scrollbar, end.
+    const band = page.locator(".comment-guide-viewport");
+    const overlaps = async () => {
+      const box = await band.boundingBox();
+      const target = await mark.boundingBox();
+      return !!box && !!target && box.y <= target.y && box.y + box.height >= target.y;
+    };
+    const settled = Date.now() + 5000;
+    while (!(await overlaps()) && Date.now() < settled) await page.waitForTimeout(100);
+    expect(await overlaps()).toBe(true);
+    const frameBox = await page.locator('iframe[title="Preview of Long read"]').boundingBox();
+    const stripBox = await guide.boundingBox();
+    expect(Math.round(stripBox?.x ?? 0)).toBe(
+      Math.round((frameBox?.x ?? 0) + (frameBox?.width ?? 0)),
+    );
+
+    await context.close();
+  });
+
   test("finds in the artifact like a browser, over visible text only", async () => {
     const id = await uploadArtifact(app, {
       title: "Findable",

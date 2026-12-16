@@ -7,6 +7,9 @@ import type { CommentAnchor, Entry } from "./api.ts";
  * to size before anything reads it, and nothing sent to it carries a secret.
  */
 
+/** Where a comment's passage is in the document, in fractions of its height. */
+export type CommentMark = { id: string; top: number; height: number };
+
 /** Where a selection sits on screen, relative to the frame's box. */
 export type SelectionRect = { top: number; left: number; right: number; bottom: number };
 
@@ -21,7 +24,9 @@ export type BridgeMessage =
   /** A code block's text, from its copy button. */
   | { type: "copy"; text: string }
   /** `more` is true when the frame stopped counting at its limit. */
-  | { type: "found"; count: number; index: number; more: boolean };
+  | { type: "found"; count: number; index: number; more: boolean }
+  /** `top` and `height` are the part of the document on screen, in fractions of its height. */
+  | { type: "layout"; marks: CommentMark[]; top: number; height: number };
 
 export type BridgeCommand =
   | { type: "mode"; enabled: boolean }
@@ -95,9 +100,35 @@ const FOUND_LIMIT = 1000;
 const VALUE_LIMIT = 4000;
 /** In characters. Longer than any code block a reader copies by hand. */
 const COPY_LIMIT = 200_000;
+const MARK_LIMIT = 1000;
 
 function text(value: unknown, limit: number): string | null {
   return typeof value === "string" ? value.slice(0, limit) : null;
+}
+
+function fraction(value: unknown): number | null {
+  return typeof value === "number" && value >= 0 && value <= 1 ? value : null;
+}
+
+/** A layout with any mark out of shape is refused whole. */
+function readLayout(message: Record<string, unknown>): BridgeMessage | null {
+  const top = fraction(message.top);
+  const height = fraction(message.height);
+  const raw = message.marks;
+  if (top === null || height === null || !Array.isArray(raw) || raw.length > MARK_LIMIT) {
+    return null;
+  }
+  const marks: CommentMark[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) return null;
+    const mark = item as Record<string, unknown>;
+    const id = typeof mark.id === "string" && mark.id.length <= ID_LIMIT ? mark.id : null;
+    const markTop = fraction(mark.top);
+    const markHeight = fraction(mark.height);
+    if (!id || markTop === null || markHeight === null) return null;
+    marks.push({ id, top: markTop, height: markHeight });
+  }
+  return { type: "layout", marks, top, height };
 }
 
 function readRect(value: unknown): SelectionRect | null {
@@ -188,6 +219,7 @@ export function readBridgeMessage(data: unknown): BridgeMessage | null {
     const text = message.text;
     return typeof text === "string" && text.length <= COPY_LIMIT ? { type: "copy", text } : null;
   }
+  if (message.type === "layout") return readLayout(message);
   if (message.type === "selection") {
     if (message.anchor === null) return { type: "selection", anchor: null, rect: null };
     if (typeof message.anchor !== "object" || message.anchor === null) return null;
