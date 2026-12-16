@@ -66,3 +66,28 @@ export function folderAncestors(id: string, folders: Folder[]): string[] {
   }
   return ids;
 }
+
+export type Subfolder = { folder: Folder; subfolderCount: number };
+
+/** A folder's direct children in alphabetical order, each with how many folders it holds directly. */
+export function subfolders(parentId: string, folders: Folder[]): Subfolder[] {
+  return folders
+    .filter((folder) => folder.parentId === parentId)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((folder) => ({
+      folder,
+      subfolderCount: folders.filter((other) => other.parentId === folder.id).length,
+    }));
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** What a folder holds directly, e.g. "4 artifacts, 1 subfolder". */
+export function folderContents({ folder, subfolderCount }: Subfolder): string {
+  const parts = [];
+  if (folder.artifactCount > 0) parts.push(plural(folder.artifactCount, "artifact"));
+  if (subfolderCount > 0) parts.push(plural(subfolderCount, "subfolder"));
+  return parts.length > 0 ? parts.join(", ") : "Empty";
+}

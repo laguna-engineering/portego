@@ -1158,3 +1158,94 @@ describe("watching a folder", () => {
     expect(screen.queryByRole("button", { name: "Watch folder" })).toBeNull();
   });
 });
+
+describe("subfolders", () => {
+  const FOLDERS = [
+    { id: "research", name: "Research", parentId: null, artifactCount: 0 },
+    { id: "pricing", name: "Pricing", parentId: "research", artifactCount: 3 },
+    { id: "q3", name: "Q3", parentId: "pricing", artifactCount: 2 },
+    { id: "archive", name: "archive", parentId: "research", artifactCount: 0 },
+    { id: "benchmarks", name: "Benchmarks", parentId: "research", artifactCount: 1 },
+    { id: "design", name: "Design", parentId: null, artifactCount: 4 },
+  ];
+
+  function stubFolders(items: unknown[] = []) {
+    stubFetch((path) => {
+      if (path === "/api/folders") return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items, nextCursor: null } };
+    });
+  }
+
+  test("lists the open folder's own subfolders in alphabetical order, whatever their letter case, with what each holds", async () => {
+    stubFolders([artifact()]);
+    renderGallery({ folderId: "research", sort: "updated-desc" });
+
+    const section = await screen.findByRole("region", { name: "Folders" });
+    const links = within(section).getAllByRole("link");
+    // Q3 is inside Pricing, and Design is a sibling of Research: neither belongs here.
+    expect(links.map((link) => link.textContent)).toEqual([
+      "archiveEmpty",
+      "Benchmarks1 artifact",
+      "Pricing3 artifacts, 1 subfolder",
+    ]);
+  });
+
+  test("opens a subfolder in place, and keeps a link for a new tab", async () => {
+    stubFolders([artifact()]);
+    const filtered: Partial<GalleryFilters>[] = [];
+    renderGallery({
+      folderId: "research",
+      status: "solved",
+      onFilter: (filters) => filtered.push(filters),
+    });
+
+    const pricing = await screen.findByRole("link", { name: /^Pricing/ });
+    expect(pricing.getAttribute("href")).toBe("/?status=solved&folder=pricing");
+    await userEvent.click(pricing);
+    expect(filtered).toEqual([{ folderId: "pricing" }]);
+  });
+
+  test("links each parent in the header, so the reader can go back up", async () => {
+    stubFolders([artifact()]);
+    const filtered: Partial<GalleryFilters>[] = [];
+    renderGallery({ folderId: "q3", onFilter: (filters) => filtered.push(filters) });
+
+    const heading = await screen.findByRole("heading", { name: /Q3/ });
+    expect(heading.textContent).toBe("Research › Pricing › Q3");
+    await userEvent.click(within(heading).getByRole("link", { name: "Research" }));
+    expect(filtered).toEqual([{ folderId: "research" }]);
+  });
+
+  test("says a folder holds only subfolders, instead of saying nothing matches", async () => {
+    stubFolders();
+    renderGallery({ folderId: "research" });
+
+    expect(await screen.findByText("This folder holds only subfolders.")).toBeDefined();
+    expect(screen.queryByText("No artifacts match the selected folder and tags.")).toBeNull();
+  });
+
+  test("keeps the usual message when the folder's own artifacts are only filtered out", async () => {
+    stubFolders();
+    renderGallery({ folderId: "pricing", status: "solved" });
+
+    expect(
+      await screen.findByText("No artifacts match the selected folder and tags."),
+    ).toBeDefined();
+  });
+
+  test("hides the subfolders during a search or with a tag, since their counts ignore both", async () => {
+    stubFolders([artifact()]);
+    const { unmount } = renderGallery({ folderId: "research", query: "latency" });
+    await screen.findByRole("heading", { name: /Research/ });
+    await screen.findByText("Sales chart");
+    expect(screen.queryByRole("region", { name: "Folders" })).toBeNull();
+    unmount();
+
+    renderGallery({ folderId: "research", tagIds: ["tag-1"] });
+    await screen.findByRole("heading", { name: /Research/ });
+    expect(screen.queryByRole("region", { name: "Folders" })).toBeNull();
+  });
+});

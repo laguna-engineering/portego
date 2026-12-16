@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   type Folder,
-  fetchFolders,
   fetchSubscription,
   type Subscription,
   type SubscriptionLevel,
@@ -11,7 +10,7 @@ import {
 } from "./api.ts";
 import { RenameFolderDialog } from "./FolderDialogs.tsx";
 import { EditIcon, EyeIcon, TickIcon } from "./Icons.tsx";
-import { useLiveEvents } from "./live.ts";
+import { openInPlace } from "./Subfolders.tsx";
 
 export const WATCH_LEVELS: { level: SubscriptionLevel; name: string; description?: string }[] = [
   {
@@ -189,40 +188,59 @@ function coverage(folder: Folder, folders: Folder[]): string {
 }
 
 /** The selected folder's name, with its parents, and the controls to rename and watch it. */
-export function FolderWatch({ folderId }: { folderId: string }) {
-  const [folders, setFolders] = useState<Folder[] | null>(null);
+export function FolderWatch({
+  folderId,
+  folders,
+  onRenamed,
+  folderHref,
+  onOpenFolder,
+}: {
+  folderId: string;
+  /** Every folder the reader can see, or null while they load. */
+  folders: Folder[] | null;
+  onRenamed: () => void;
+  folderHref: (folderId: string) => string;
+  onOpenFolder: (folderId: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const { subscription, choose } = useSubscription({ kind: "folders", id: folderId });
   const level = effectiveLevel(subscription);
 
-  const load = useCallback(() => {
-    fetchFolders().then(setFolders, () => {
-      // The name stays as it was. The next folder change tries again.
-    });
-  }, []);
-
-  useEffect(load, [load]);
-
   const stopRenaming = useCallback(() => setRenaming(false), []);
-
-  useLiveEvents((event) => {
-    if (event.type === "folder.changed" || event.type === "artifact.changed") load();
-  });
 
   const byId = new Map((folders ?? []).map((folder) => [folder.id, folder]));
   const folder = byId.get(folderId);
   if (!folders || !folder) return null;
-  const parents: string[] = [];
-  for (let parent = folder.parentId; parent; parent = byId.get(parent)?.parentId ?? null) {
-    parents.unshift(byId.get(parent)?.name ?? "");
+  const parents: Folder[] = [];
+  for (
+    let parent = byId.get(folder.parentId ?? "");
+    parent;
+    parent = byId.get(parent.parentId ?? "")
+  ) {
+    parents.unshift(parent);
   }
 
   return (
     <div className="folder-watch">
-      <h2 className="folder-watch-name" title={[...parents, folder.name].join(" › ")}>
+      <h2
+        className="folder-watch-name"
+        title={[...parents.map((parent) => parent.name), folder.name].join(" › ")}
+      >
         {parents.length > 0 ? (
-          <span className="folder-watch-parents">{parents.join(" › ")} › </span>
+          <span className="folder-watch-parents">
+            {parents.map((parent) => (
+              <Fragment key={parent.id}>
+                <a
+                  href={folderHref(parent.id)}
+                  onClick={(event) => openInPlace(event, () => onOpenFolder(parent.id))}
+                >
+                  {parent.name}
+                </a>
+                {" › "}
+              </Fragment>
+            ))}
+          </span>
         ) : null}
         {folder.name}
       </h2>
@@ -255,7 +273,7 @@ export function FolderWatch({ folderId }: { folderId: string }) {
         <RenameFolderDialog
           folder={folder}
           parent={folder.parentId ? (byId.get(folder.parentId) ?? null) : null}
-          onRenamed={load}
+          onRenamed={onRenamed}
           onClose={stopRenaming}
         />
       ) : null}

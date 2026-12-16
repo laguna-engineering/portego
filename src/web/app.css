@@ -363,6 +363,72 @@ label {
   flex: none;
 }
 
+.folder-watch-parents a {
+  color: inherit;
+}
+
+.subfolders {
+  margin-bottom: 1.25rem;
+}
+
+.subfolders-heading {
+  margin: 0 0 0.5rem;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.subfolders-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.6rem;
+}
+
+.subfolder {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 120ms ease;
+}
+
+.subfolder:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.subfolder .icon {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.subfolder-text {
+  display: grid;
+  min-width: 0;
+}
+
+.subfolder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.subfolder-contents {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
 .hint {
   color: var(--ink-muted);
 }
