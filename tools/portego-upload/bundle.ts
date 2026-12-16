@@ -5,7 +5,6 @@
  */
 import { chmod, copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Brand } from "./brand.ts";
 
 const repository = join(import.meta.dir, "..", "..");
 const fonts = [
@@ -30,13 +29,9 @@ const englishOnlyZod: import("bun").BunPlugin = {
 
 /**
  * Writes `<outdir>/<filename>` and `<outdir>/style/`, and returns the bundle's
- * path. Without `brand` the bundle uses the Portego names.
+ * path.
  */
-export async function bundleTool(options: {
-  outdir: string;
-  filename: string;
-  brand?: Brand;
-}): Promise<string> {
+export async function bundleTool(options: { outdir: string; filename: string }): Promise<string> {
   const stagedStyle = join(options.outdir, "style");
   await cp(join(import.meta.dir, "style"), stagedStyle, {
     recursive: true,
@@ -60,7 +55,6 @@ export async function bundleTool(options: {
     naming: options.filename,
     minify: true,
     plugins: [englishOnlyZod],
-    ...(options.brand ? { define: { PORTEGO_BRAND: JSON.stringify(options.brand) } } : {}),
   });
   if (!result.success) {
     throw new AggregateError(result.logs, "The upload tool did not bundle.");

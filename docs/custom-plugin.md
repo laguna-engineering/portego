@@ -7,8 +7,7 @@ its deployment and its style built in, and publish it in its own Claude Code
 marketplace and npm scope.
 
 ```sh
-bun install
-bun run generate:upload-tool \
+npx -y portego-upload@<version> generate \
   --name "Acme Share" \
   --slug acme-share \
   --package @acme/share-upload \
@@ -17,8 +16,14 @@ bun run generate:upload-tool \
   --out ../acme-share-upload
 ```
 
-Run it from a checkout of this repository, at the release you want to ship.
-The generated tool has that release's version.
+It needs Node 20 or later, and nothing else. Replace `<version>` with the
+release you want to ship, which must be later than 0.11.0. The generated tool
+has that release's version. It copies the package's own server and writes the
+names and the deployment to a `brand.json` next to it, which the server reads
+when it starts.
+
+In a checkout of this repository, `bun run generate:upload-tool` takes the same
+options. It builds the package from the checkout first.
 
 ## Options
 
@@ -92,9 +97,9 @@ existing files, and artifacts keep working:
 
 ## Updating
 
-Generate again into a new directory from the new release, and replace the
+Run `generate` with the new release into a new directory, and replace the
 contents of the marketplace repository and the npm package with it. The tool's
-version follows this repository's `tools/portego-upload/package.json`.
+version is the `portego-upload` version you ran.
 
 A tool built from 0.9.0 or earlier stored the deployment a person chose with
 `auth <origin>` or `service-key enroll <origin>` where every tool reads it. A

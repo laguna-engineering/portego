@@ -3,10 +3,9 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import { z } from "zod";
-import { brand } from "./brand.ts";
+import { brand, moduleDirectory } from "./brand.ts";
 import {
   checkImageLimits,
   cssUrls,
@@ -91,10 +90,6 @@ const manifestSchema = z.object({
 });
 
 type Manifest = z.infer<typeof manifestSchema>;
-
-function moduleDirectory(): string {
-  return dirname(fileURLToPath(import.meta.url));
-}
 
 function bundledStyleRoot(): string {
   const here = moduleDirectory();

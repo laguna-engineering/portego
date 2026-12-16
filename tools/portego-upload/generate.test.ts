@@ -1,14 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { buildPackage } from "./build.ts";
 import { GenerateError, generate, renameProse, validateOptions } from "./generate.ts";
 
 const ACME = { name: "Acme Share", slug: "acme-share", packageName: "@acme/share-upload" };
 
+const NODE = Bun.which("node");
+if (!NODE) throw new Error("These tests run the bundle with node, and node is not on PATH.");
+
 let directory: string;
+/** Laid out as the published portego-upload package. */
+let source: string;
+/** A PATH with nothing on it, so a command that needs Bun fails. */
+let emptyPath: string;
 /** Generated with --origin and --style. */
 let full: string;
 /** Generated with names only, as a company that has not chosen a deployment yet. */
@@ -31,10 +39,35 @@ beforeAll(async () => {
   await writeFile(join(style, "DESIGN.md"), "Use Acme red for accents.\n");
   await writeFile(join(style, "tokens.css"), ":root { --accent: #b5361f; }\n");
 
+  source = join(directory, "package");
+  await buildPackage(source);
+  emptyPath = join(directory, "empty-path");
+  await mkdir(emptyPath);
+
   full = join(directory, "full");
   bare = join(directory, "bare");
-  await generate({ ...ACME, origin: "https://share.acme.example/", style, out: full });
-  await generate({ ...ACME, out: bare });
+  // As a company runs it: npx starts the package's bundle with node.
+  const generated = await node(
+    join(source, "dist", "portego-upload.js"),
+    [
+      "generate",
+      "--name",
+      ACME.name,
+      "--slug",
+      ACME.slug,
+      "--package",
+      ACME.packageName,
+      "--origin",
+      "https://share.acme.example/",
+      "--style",
+      style,
+      "--out",
+      full,
+    ],
+    { PATH: emptyPath, HOME: directory },
+  );
+  if (generated.code !== 0) throw new Error(generated.stderr);
+  await generate({ ...ACME, out: bare }, source);
 }, 60_000);
 
 afterAll(async () => {
@@ -55,11 +88,9 @@ async function cleanEnvironment() {
   };
 }
 
-/** Runs a generated bundle the way the plugin and npx start it: with node. */
-async function run(root: string, args: string[], credentials?: unknown) {
-  const env = await cleanEnvironment();
-  if (credentials) await writeFile(env.PORTEGO_CREDENTIALS, JSON.stringify(credentials));
-  const child = Bun.spawn(["node", bundle(root), ...args], {
+/** Runs a bundle the way the plugin and npx start it: with node. */
+async function node(script: string, args: string[], env: Record<string, string>) {
+  const child = Bun.spawn([NODE as string, script, ...args], {
     cwd: directory,
     env,
     stdout: "pipe",
@@ -70,6 +101,12 @@ async function run(root: string, args: string[], credentials?: unknown) {
     await new Response(child.stderr).text(),
   ];
   return { code: await child.exited, stdout, stderr };
+}
+
+async function run(root: string, args: string[], credentials?: unknown) {
+  const env = await cleanEnvironment();
+  if (credentials) await writeFile(env.PORTEGO_CREDENTIALS, JSON.stringify(credentials));
+  return node(bundle(root), args, env);
 }
 
 describe("validateOptions", () => {
@@ -115,7 +152,7 @@ describe("renameProse", () => {
 
 describe("generate", () => {
   test("refuses to write into a directory that holds anything, so it never mixes two builds", async () => {
-    await expect(generate({ ...ACME, out: full })).rejects.toThrow(GenerateError);
+    await expect(generate({ ...ACME, out: full }, source)).rejects.toThrow(GenerateError);
   });
 
   test("refuses a style the tool could not load, before writing anything", async () => {
@@ -126,7 +163,7 @@ describe("generate", () => {
       JSON.stringify({ schemaVersion: 1, name: "Broken", extends: "acme" }),
     );
     const out = join(directory, "bad-style");
-    await expect(generate({ ...ACME, style, out })).rejects.toThrow();
+    await expect(generate({ ...ACME, style, out }, source)).rejects.toThrow();
     expect(await readdir(out).catch(() => [])).toEqual([]);
   });
 
@@ -169,11 +206,33 @@ describe("generate", () => {
     expect(design).not.toContain("Portego");
   });
 
-  test("writes an npm package whose command is the renamed bundle", async () => {
+  test("writes an npm package whose command is the package's own bundle, branded by brand.json", async () => {
     const packageJson = JSON.parse(await readFile(join(full, "npm", "package.json"), "utf8"));
     expect(packageJson.name).toBe("@acme/share-upload");
     expect(packageJson.bin).toEqual({ "acme-share-upload": "dist/acme-share-upload.js" });
-    expect(await Bun.file(join(full, "npm", "dist", "acme-share-upload.js")).exists()).toBe(true);
+    const generic = await readFile(join(source, "dist", "portego-upload.js"));
+    expect(await readFile(join(full, "npm", "dist", "acme-share-upload.js"))).toEqual(generic);
+    expect(JSON.parse(await readFile(join(full, "npm", "dist", "brand.json"), "utf8"))).toEqual({
+      ...ACME,
+      origin: "https://share.acme.example",
+    });
+  });
+
+  // A company's copy has no plugin sources, and would write a plugin with its
+  // own names as the ones to replace.
+  test("refuses to run from a company's build", async () => {
+    const { code, stderr } = await run(full, [
+      "generate",
+      "--name",
+      "Other",
+      "--slug",
+      "other",
+      "--out",
+      join(directory, "from-company-build"),
+    ]);
+    expect(code).toBe(1);
+    expect(stderr).toContain("generate runs from the portego-upload package");
+    expect(await readdir(join(directory, "from-company-build")).catch(() => [])).toEqual([]);
   });
 
   test("writes the client metadata document at the URL the bundle registers with", async () => {
@@ -262,5 +321,48 @@ describe("a generated build with --origin and --style", () => {
     expect(finished.stdout.trim()).toBe(join(directory, "report.acme-share.html"));
     const html = await readFile(join(directory, "report.acme-share.html"), "utf8");
     expect(html).not.toContain("Portego");
+  });
+});
+
+describe("brand.json", () => {
+  /** A copy of the package's bundle with this brand.json next to it. */
+  async function branded(name: string, brandJson: string) {
+    const dist = join(directory, name);
+    await mkdir(dist);
+    await copyFile(join(source, "dist", "portego-upload.js"), join(dist, "portego-upload.js"));
+    await writeFile(join(dist, "brand.json"), brandJson);
+    return join(dist, "portego-upload.js");
+  }
+
+  test("without it, the package's bundle is Portego", async () => {
+    await writeFile(join(directory, "page.html"), "<!doctype html><title>t</title>");
+    const { code, stderr } = await node(
+      join(source, "dist", "portego-upload.js"),
+      ["upload", join(directory, "page.html")],
+      await cleanEnvironment(),
+    );
+    expect(code).toBe(1);
+    expect(stderr).toContain("No Portego deployment");
+    expect(stderr).toContain("npx -y portego-upload auth <origin>");
+  });
+
+  // The MCP client reads stdout, so the message goes to stderr alone.
+  test("stops the tool when it is invalid, and names the file", async () => {
+    const script = await branded("broken-brand", "{ not json");
+    const { code, stdout, stderr } = await node(script, [], await cleanEnvironment());
+    expect(code).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain(join(directory, "broken-brand", "brand.json"));
+  });
+
+  // Portego's slug would read and write Portego's default deployment.
+  test("refuses the rules generate refuses", async () => {
+    const script = await branded(
+      "portego-brand",
+      JSON.stringify({ name: "Acme", slug: "portego", packageName: "acme-upload" }),
+    );
+    const { code, stderr } = await node(script, ["style"], await cleanEnvironment());
+    expect(code).toBe(1);
+    expect(stderr).toContain('"slug" must not be portego');
   });
 });
