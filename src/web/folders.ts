@@ -69,8 +69,11 @@ export function folderAncestors(id: string, folders: Folder[]): string[] {
 
 export type Subfolder = { folder: Folder; subfolderCount: number };
 
-/** A folder's direct children in alphabetical order, each with how many folders it holds directly. */
-export function subfolders(parentId: string, folders: Folder[]): Subfolder[] {
+/**
+ * A folder's direct children, or the top-level folders for a null parent, in
+ * alphabetical order, each with how many folders it holds directly.
+ */
+export function subfolders(parentId: string | null, folders: Folder[]): Subfolder[] {
   return folders
     .filter((folder) => folder.parentId === parentId)
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -84,10 +87,16 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** What a folder holds directly, e.g. "4 artifacts, 1 subfolder". */
+/**
+ * What a folder holds directly, e.g. "4 artifacts, 1 subfolder". Artifacts
+ * are counted as the gallery's filters list them, when the folder has that count.
+ */
 export function folderContents({ folder, subfolderCount }: Subfolder): string {
+  if (folder.artifactCount === 0 && subfolderCount === 0) return "Empty";
+  const listed = folder.listedArtifactCount ?? folder.artifactCount;
   const parts = [];
-  if (folder.artifactCount > 0) parts.push(plural(folder.artifactCount, "artifact"));
+  // A folder whose artifacts are all filtered out is not empty, so it says 0.
+  if (listed > 0 || subfolderCount === 0) parts.push(plural(listed, "artifact"));
   if (subfolderCount > 0) parts.push(plural(subfolderCount, "subfolder"));
-  return parts.length > 0 ? parts.join(", ") : "Empty";
+  return parts.join(", ");
 }

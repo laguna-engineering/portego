@@ -429,6 +429,13 @@ label {
   color: var(--ink-muted);
 }
 
+.subfolder.drop-target {
+  --ink-muted: var(--accent-ink);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .hint {
   color: var(--ink-muted);
 }

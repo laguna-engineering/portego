@@ -98,7 +98,14 @@ export type Comment = {
 export type Reaction = { emoji: string; authors: { id: string; name: string }[] };
 
 /** `artifactCount` counts artifacts filed or tagged directly, including solved and archived ones. */
-export type Folder = { id: string; name: string; parentId: string | null; artifactCount: number };
+export type Folder = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  artifactCount: number;
+  /** Of `artifactCount`, what the gallery lists with the filters the folders were fetched with. */
+  listedArtifactCount?: number;
+};
 
 export type Tag = { id: string; name: string; artifactCount: number };
 
@@ -270,8 +277,15 @@ export function fetchFolderTree(): Promise<FolderTree> {
   return request<FolderTree>("/api/folders");
 }
 
-export function fetchFolders(): Promise<Folder[]> {
-  return fetchFolderTree().then((tree) => tree.folders);
+/** With `listed`, each folder also counts what the gallery lists with those filters. */
+export function fetchFolders(listed?: {
+  status: "open" | "solved" | null;
+  archived: boolean;
+}): Promise<Folder[]> {
+  if (!listed) return fetchFolderTree().then((tree) => tree.folders);
+  const search = new URLSearchParams({ archived: String(listed.archived) });
+  if (listed.status) search.set("status", listed.status);
+  return request<FolderTree>(`/api/folders?${search}`).then((tree) => tree.folders);
 }
 
 export function fetchTags(): Promise<Tag[]> {

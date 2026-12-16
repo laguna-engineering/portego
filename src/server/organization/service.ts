@@ -12,6 +12,7 @@ import { ROOT_FOLDER_ID } from "../storage/artifacts.ts";
 import type {
   ArtifactOrganization,
   Folder,
+  ListedFilters,
   OrganizationStore,
   Tag,
 } from "../storage/organization.ts";
@@ -28,7 +29,7 @@ export type OrganizationService = {
    * The folders `viewerId` can read. Counts cover the artifacts they can see.
    * A folder whose parent they cannot read is listed at the top level.
    */
-  folders: (viewerId: string) => Folder[];
+  folders: (viewerId: string, listed?: ListedFilters) => Folder[];
   /** Artifacts `viewerId` can see that are filed in no folder, shown at the root of the tree. */
   rootArtifactCount: (viewerId: string) => number;
   createFolder: (input: { name: unknown; parentId?: unknown; actorId: string }) => Folder;
@@ -166,10 +167,10 @@ export function createOrganizationService(options: {
   };
 
   return {
-    folders(viewerId) {
+    folders(viewerId, listed) {
       const reader = readerOf(viewerId);
       return store
-        .listFolders(reader)
+        .listFolders(reader, listed)
         .filter((folder) => readsFolder(reader, folder.id))
         .map((folder) => withReadableParent(folder, reader));
     },

@@ -145,6 +145,88 @@ describe("tags and artifact organization", () => {
     });
   });
 
+  test("counts, when asked, what an artifact list with the same filters shows in each folder", async () => {
+    server.cleanup();
+    server = await createTestServer({ privateArtifacts: true });
+    cookie = await server.signIn();
+    const other = await server.signIn({
+      sub: "subject-other",
+      email: "other@acme.example",
+      email_verified: true,
+      name: "Other",
+    });
+    const folder = await createFolder("Research");
+    const send = (who: string, method: string, path: string, body?: unknown) =>
+      server.app.request(path, {
+        method,
+        headers: { ...jsonHeaders, cookie: who },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const file = async (who: string, title: string, fields: Record<string, string> = {}) => {
+      const form = new FormData();
+      form.set("file", htmlFile("<p>x</p>"));
+      form.set("title", title);
+      form.set("folderId", folder);
+      for (const [name, value] of Object.entries(fields)) form.set(name, value);
+      const response = await server.app.request("/api/artifacts", {
+        method: "POST",
+        headers: { cookie: who, origin: TEST_BASE_URL },
+        body: form,
+      });
+      expect(response.status).toBe(201);
+      return ((await response.json()) as { artifact: { id: string } }).artifact.id;
+    };
+    await file(cookie, "Open");
+    const solved = await file(cookie, "Solved");
+    const archived = await file(cookie, "Archived");
+    const trashed = await file(cookie, "Trashed");
+    await file(other, "Their diary", { visibility: "private" });
+    expect(
+      (await send(cookie, "PATCH", `/api/artifacts/${solved}/status`, { status: "solved" })).status,
+    ).toBe(200);
+    expect(
+      (await send(cookie, "PATCH", `/api/artifacts/${archived}/archived`, { archived: true }))
+        .status,
+    ).toBe(200);
+    expect((await send(cookie, "DELETE", `/api/artifacts/${trashed}`)).status).toBe(204);
+
+    const counts = async (query: string) => {
+      const response = await server.app.request(`/api/folders${query}`, { headers: { cookie } });
+      expect(response.status, query).toBe(200);
+      const body = (await response.json()) as {
+        folders: { artifactCount: number; listedArtifactCount?: number }[];
+      };
+      const listed = body.folders[0];
+      const list = await server.app.request(`/api/artifacts?folderId=${folder}&${query.slice(1)}`, {
+        headers: { cookie },
+      });
+      const items = ((await list.json()) as { items: unknown[] }).items;
+      return {
+        total: listed?.artifactCount,
+        listed: listed?.listedArtifactCount,
+        items: items.length,
+      };
+    };
+
+    // Without filters the count stays the total, as the sidebar shows it.
+    expect(await counts("")).toMatchObject({ total: 3, listed: undefined });
+    // Each count equals what the gallery then lists in the folder.
+    expect(await counts("?archived=false")).toEqual({ total: 3, listed: 2, items: 2 });
+    expect(await counts("?archived=true")).toEqual({ total: 3, listed: 3, items: 3 });
+    expect(await counts("?status=open&archived=false")).toEqual({ total: 3, listed: 1, items: 1 });
+    expect(await counts("?status=solved&archived=false")).toEqual({
+      total: 3,
+      listed: 1,
+      items: 1,
+    });
+    expect(await counts("?status=open&archived=true")).toEqual({ total: 3, listed: 2, items: 2 });
+
+    for (const query of ["?status=closed", "?archived=yes"]) {
+      const response = await server.app.request(`/api/folders${query}`, { headers: { cookie } });
+      expect(response.status, query).toBe(400);
+    }
+  });
+
   test("can match any selected tag and rejects unknown or duplicate assignments", async () => {
     const firstTag = await createTag("One");
     const secondTag = await createTag("Two");

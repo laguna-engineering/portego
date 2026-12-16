@@ -56,6 +56,11 @@ In the app, the actions button on a folder's row in the sidebar renames the
 folder, creates a folder inside it, moves it to the top level, or deletes it.
 The pencil button next to the open folder's name renames it too.
 
+An open folder shows its subfolders as tiles above its artifacts, and Home
+shows the top-level folders the same way. A tile counts the artifacts the
+folder lists with the gallery's status filter and Show archived, and its
+subfolders. Artifact cards dropped on a tile are filed in that folder.
+
 The Delete folder dialog counts the subfolders and artifacts that go with the
 folder, as far as the person can see them. Artifacts are deleted from the
 gallery's selection bar or the artifact's own actions. After a delete, a bar at
