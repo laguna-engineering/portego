@@ -1,22 +1,37 @@
 /**
  * Builds a renamed copy of the upload tool for one company: a Claude Code
  * marketplace holding the plugin, an npm package, and, with --origin, the
- * client metadata document the deployment serves. docs/custom-plugin.md
- * describes the options and the output.
+ * client metadata document the deployment serves. It copies this package's
+ * own bundle and writes brand.json next to it, so it runs on Node from the
+ * published package. docs/custom-plugin.md describes the options and the
+ * output.
  *
- *   bun run generate:upload-tool --name "Acme Share" --slug acme-share \
+ *   npx -y portego-upload generate --name "Acme Share" --slug acme-share \
  *     --package @acme/share-upload --origin https://share.acme.example \
  *     --style ./acme-style --out ../acme-share-upload
  */
-import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Brand, DEFAULT_BRAND } from "./brand.ts";
-import { bundleTool } from "./bundle.ts";
+import {
+  BRAND_FILE,
+  type Brand,
+  type BrandProblem,
+  checkBrand,
+  DEFAULT_BRAND,
+  brand as runningBrand,
+} from "./brand.ts";
+import clientDocument from "./claude-code.json" with { type: "json" };
+import { description, engines, license, repository, version } from "./package.json" with {
+  type: "json",
+};
 import { resolveArtifactStyle } from "./style.ts";
 
-const repository = join(import.meta.dir, "..", "..");
-const sourcePlugin = join(repository, "plugins", "portego-upload");
+/** The bundle's name in the package's dist/. */
+export const GENERIC_BUNDLE = `${DEFAULT_BRAND.packageName}.js`;
+/** Where the package keeps the plugin's skills and plugin.json. */
+export const PLUGIN_SOURCES = "plugin";
 
 export type GenerateOptions = Brand & {
   /** A style directory to bundle as the default in place of the Portego one. */
@@ -38,34 +53,21 @@ export function renameProse(text: string, brand: Brand): string {
     .replace(/\bPortego\b/g, () => brand.name);
 }
 
+const OPTION_NAMES: Record<BrandProblem["field"], string> = {
+  name: "--name",
+  slug: "--slug",
+  packageName: "--package",
+  origin: "--origin",
+};
+
 export function validateOptions(options: GenerateOptions): GenerateOptions {
-  const errors: string[] = [];
-  // The name goes into JSON files unescaped.
-  if (!options.name.trim() || /["\\\n\r]/.test(options.name) || options.name.length > 60) {
-    errors.push('--name must be one line of at most 60 characters, without " or \\');
+  const { brand, problems } = checkBrand(options);
+  if (problems.length > 0) {
+    throw new GenerateError(
+      problems.map(({ field, message }) => `${OPTION_NAMES[field]} ${message}`).join("\n"),
+    );
   }
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(options.slug)) {
-    errors.push("--slug must be lowercase letters and digits joined by single hyphens");
-  }
-  // A build with Portego's slug would read and write Portego's default deployment.
-  if (options.slug === DEFAULT_BRAND.slug) {
-    errors.push(`--slug must not be ${DEFAULT_BRAND.slug}`);
-  }
-  if (!/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/.test(options.packageName)) {
-    errors.push("--package must be a valid npm package name");
-  }
-  let origin: string | undefined;
-  if (options.origin !== undefined) {
-    try {
-      const url = new URL(options.origin);
-      if (url.protocol !== "https:") throw new Error();
-      origin = url.origin;
-    } catch {
-      errors.push("--origin must be an https URL");
-    }
-  }
-  if (errors.length > 0) throw new GenerateError(errors.join("\n"));
-  return { ...options, name: options.name.trim(), ...(origin ? { origin } : {}) };
+  return { ...options, ...brand };
 }
 
 async function assertEmpty(directory: string): Promise<void> {
@@ -73,6 +75,18 @@ async function assertEmpty(directory: string): Promise<void> {
   if (entries.length > 0) {
     throw new GenerateError(`${directory} is not empty. Choose a new --out directory.`);
   }
+}
+
+const ONLY_FROM_PACKAGE = `generate runs from the ${DEFAULT_BRAND.packageName} package: npx -y ${DEFAULT_BRAND.packageName}@${version} generate …`;
+
+/** A company's copy has no plugin sources, so it cannot generate another. */
+function assertSource(source: string): void {
+  const required = [
+    join(source, "dist", GENERIC_BUNDLE),
+    join(source, PLUGIN_SOURCES, "plugin.json"),
+    join(source, PLUGIN_SOURCES, "skills"),
+  ];
+  if (!required.every((path) => existsSync(path))) throw new GenerateError(ONLY_FROM_PACKAGE);
 }
 
 async function renameFiles(directory: string, brand: Brand, pattern: RegExp): Promise<void> {
@@ -83,16 +97,16 @@ async function renameFiles(directory: string, brand: Brand, pattern: RegExp): Pr
   }
 }
 
-async function readJson(path: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await readFile(path, "utf8"));
-}
-
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** Returns the paths it wrote, relative to `out`. */
-export async function generate(input: GenerateOptions): Promise<string[]> {
+/**
+ * `source` is laid out as the npm package: dist/ with the bundle and its
+ * style, and plugin/ with the skills and plugin.json. Returns the paths it
+ * wrote, relative to `out`.
+ */
+export async function generate(input: GenerateOptions, source: string): Promise<string[]> {
   const options = validateOptions(input);
   const brand: Brand = {
     name: options.name,
@@ -100,6 +114,7 @@ export async function generate(input: GenerateOptions): Promise<string[]> {
     packageName: options.packageName,
     ...(options.origin ? { origin: options.origin } : {}),
   };
+  assertSource(source);
   const out = resolve(options.out);
   await assertEmpty(out);
   if (options.style) {
@@ -109,13 +124,14 @@ export async function generate(input: GenerateOptions): Promise<string[]> {
 
   const command = `${brand.slug}-upload`;
   const bundleFile = `${command}.js`;
-  const { version, license, description, engines } = await readJson(
-    join(import.meta.dir, "package.json"),
-  );
 
   const npm = join(out, "npm");
   const dist = join(npm, "dist");
-  await bundleTool({ outdir: dist, filename: bundleFile, brand });
+  await mkdir(dist, { recursive: true });
+  await copyFile(join(source, "dist", GENERIC_BUNDLE), join(dist, bundleFile));
+  await chmod(join(dist, bundleFile), 0o755);
+  await writeJson(join(dist, BRAND_FILE), brand);
+  await cp(join(source, "dist", "style"), join(dist, "style"), { recursive: true });
   await renameFiles(join(dist, "style", "portego"), brand, /\.(md|html|json)$/);
   if (options.style) {
     await cp(resolve(options.style), join(dist, "style", "default"), { recursive: true });
@@ -123,7 +139,7 @@ export async function generate(input: GenerateOptions): Promise<string[]> {
   await writeJson(join(npm, "package.json"), {
     name: brand.packageName,
     version,
-    description: renameProse(String(description), brand),
+    description: renameProse(description, brand),
     license,
     type: "module",
     bin: { [command]: `dist/${bundleFile}` },
@@ -131,18 +147,19 @@ export async function generate(input: GenerateOptions): Promise<string[]> {
     engines,
   });
 
+  const sourcePlugin = join(source, PLUGIN_SOURCES);
   const plugin = join(out, "plugins", command);
   await cp(join(sourcePlugin, "skills"), join(plugin, "skills"), { recursive: true });
   await renameFiles(join(plugin, "skills"), brand, /\.md$/);
   await cp(dist, join(plugin, "server"), { recursive: true });
 
   const manifest = JSON.parse(
-    renameProse(await readFile(join(sourcePlugin, ".claude-plugin", "plugin.json"), "utf8"), brand),
+    renameProse(await readFile(join(sourcePlugin, "plugin.json"), "utf8"), brand),
   );
   if (brand.origin) {
     manifest.userConfig.origin.description = `The address of your deployment. Leave it empty to use ${brand.origin}.`;
   }
-  const server = manifest.mcpServers["portego-upload"];
+  const server = manifest.mcpServers[DEFAULT_BRAND.packageName];
   server.args = [`\${CLAUDE_PLUGIN_ROOT}/server/${bundleFile}`];
   await mkdir(join(plugin, ".claude-plugin"), { recursive: true });
   await writeJson(join(plugin, ".claude-plugin", "plugin.json"), {
@@ -160,10 +177,9 @@ export async function generate(input: GenerateOptions): Promise<string[]> {
   });
 
   if (brand.origin) {
-    const document = await readJson(join(import.meta.dir, "claude-code.json"));
     await mkdir(join(out, "mcp-clients"), { recursive: true });
     await writeJson(join(out, "mcp-clients", "claude-code.json"), {
-      ...document,
+      ...clientDocument,
       client_id: `${brand.origin}/mcp-clients/claude-code.json`,
     });
   }
@@ -171,8 +187,38 @@ export async function generate(input: GenerateOptions): Promise<string[]> {
   return (await readdir(out, { recursive: true })).sort();
 }
 
-if (import.meta.main) {
-  const { values } = parseArgs({
+const USAGE =
+  `Usage: npx -y ${DEFAULT_BRAND.packageName}@${version} generate --name <name> --slug <slug> --out <directory>\n` +
+  "         [--package <npm name>] [--origin <https URL>] [--style <directory>]";
+
+/** The `generate` command. Returns what to print. */
+export async function runGenerate(args: string[], source: string): Promise<string> {
+  if (runningBrand.slug !== DEFAULT_BRAND.slug) throw new GenerateError(ONLY_FROM_PACKAGE);
+  let values: ReturnType<typeof parse>["values"];
+  try {
+    values = parse(args).values;
+  } catch (error) {
+    throw new GenerateError(`${(error as Error).message}\n${USAGE}`);
+  }
+  if (!values.name || !values.slug || !values.out) throw new GenerateError(USAGE);
+  await generate(
+    {
+      name: values.name,
+      slug: values.slug,
+      packageName: values.package ?? `${values.slug}-upload`,
+      ...(values.origin ? { origin: values.origin } : {}),
+      ...(values.style ? { style: values.style } : {}),
+      out: values.out,
+    },
+    source,
+  );
+  const docs = `${repository.url.replace(/^git\+/, "").replace(/\.git$/, "")}/blob/main/docs/custom-plugin.md`;
+  return `Wrote ${resolve(values.out)}. ${docs} lists the next steps.`;
+}
+
+function parse(args: string[]) {
+  return parseArgs({
+    args,
     options: {
       name: { type: "string" },
       slug: { type: "string" },
@@ -182,26 +228,4 @@ if (import.meta.main) {
       out: { type: "string" },
     },
   });
-  if (!values.name || !values.slug || !values.out) {
-    console.error(
-      "Usage: bun run generate:upload-tool --name <name> --slug <slug> --out <directory>\n" +
-        "         [--package <npm name>] [--origin <https URL>] [--style <directory>]",
-    );
-    process.exit(2);
-  }
-  try {
-    await generate({
-      name: values.name,
-      slug: values.slug,
-      packageName: values.package ?? `${values.slug}-upload`,
-      ...(values.origin ? { origin: values.origin } : {}),
-      ...(values.style ? { style: values.style } : {}),
-      out: values.out,
-    });
-    console.log(`Wrote ${resolve(values.out)}. docs/custom-plugin.md lists the next steps.`);
-  } catch (error) {
-    if (!(error instanceof GenerateError)) throw error;
-    console.error(error.message);
-    process.exit(1);
-  }
 }

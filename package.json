@@ -25,7 +25,7 @@
     "test:web": "bun test --preload ./src/web/test-setup.ts src/web",
     "test:tools": "bun test tools",
     "build:upload-tool": "bun run tools/portego-upload/build.ts",
-    "generate:upload-tool": "bun run tools/portego-upload/generate.ts",
+    "generate:upload-tool": "bun run build:upload-tool && node tools/portego-upload/dist/portego-upload.js generate",
     "build:design-system": "bun run tools/design-system/build.ts",
     "test:e2e": "bun run build:web && bun test e2e",
     "test:ci": "bun run build:web && bun run scripts/test-all.ts"

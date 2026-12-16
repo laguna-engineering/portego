@@ -36,7 +36,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 // Only the version, so the bundle does not carry the rest of the manifest.
-import { brand } from "./brand.ts";
+import { brand, moduleDirectory } from "./brand.ts";
+import { GenerateError, runGenerate } from "./generate.ts";
 import { checkImageLimits, type ImageFile, resolveLocalImages } from "./images.ts";
 import { version } from "./package.json" with { type: "json" };
 import {
@@ -1405,7 +1406,8 @@ function commandError(error: unknown): string {
     error instanceof UploadError ||
     error instanceof ArtifactStyleError ||
     error instanceof ServiceKeyError ||
-    error instanceof ServiceKeyRevokedError
+    error instanceof ServiceKeyRevokedError ||
+    error instanceof GenerateError
   ) {
     return error.message;
   }
@@ -1536,9 +1538,15 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "generate") {
+    // The package's root: the bundle runs from its dist/.
+    console.log(await runGenerate(rest, join(moduleDirectory(), "..")));
+    return;
+  }
+
   if (command && command !== "serve") {
     throw new UploadError(
-      `Unknown command "${command}". Use auth, service-key, upload, style, prepare, finalize, validate, or serve.`,
+      `Unknown command "${command}". Use auth, service-key, upload, style, prepare, finalize, validate, generate, or serve.`,
     );
   }
 

@@ -140,6 +140,7 @@ npx -y portego-upload upload report.portego.html --title "Weekly report"
 | `validate <file>` | Checks the file against Portego's rules, such as size, external resources, network calls, and basic accessibility. Prints the result as JSON and exits with status 1 when the file is invalid. |
 | `upload <file> [options]` | Uploads an HTML or Markdown file and prints the artifact's URL. |
 | `style [path]` | Prints the active style, or the style at `path`, as JSON. |
+| `generate --name N --slug S --out dir [options]` | Writes a copy of this tool under a company's own name. [docs/custom-plugin.md](https://github.com/laguna-engineering/portego/blob/main/docs/custom-plugin.md) describes the options. |
 | `serve`, or no command | Starts the MCP server on stdio. |
 
 `upload` takes these options:
