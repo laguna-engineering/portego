@@ -97,6 +97,16 @@ restore brings back that delete only. Reads skip trashed rows: `READABLE` and
 the artifact store's `get` check `trashedAt`. The unique index on folder names
 covers live folders only.
 
+A purge deletes rows trashed more than 30 days ago, or every trashed row when
+an admin empties the trash. In one transaction it deletes the artifacts, whose
+versions, comments, and other rows go with them by cascade, then the folders,
+deepest first, because `parentId` is `on delete restrict`. An expired folder
+that still holds a live folder or artifact stays and is logged. After the
+commit it removes the HTML of each deleted version and each image file that no
+remaining row uses, found by `storageKey` and never by directory, because a
+merge leaves image files under the merged artifact's id. A file removal that
+fails leaves an orphan file, which `bun run reconcile` reports.
+
 ## Writing an upload
 
 1. The bytes go to `tmp/<random>.part`, which is written, flushed, and closed.

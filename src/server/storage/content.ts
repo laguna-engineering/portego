@@ -1,4 +1,4 @@
-import { link, mkdir, open, readdir, rm, unlink } from "node:fs/promises";
+import { link, mkdir, open, readdir, rm, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 export type StoredContent = { storageKey: string; sha256: string; byteSize: number };
@@ -199,6 +199,16 @@ export async function removeArtifactImages(dataDir: string, artifactId: string):
     throw new Error(`Refusing to remove images of ${JSON.stringify(artifactId)}`);
   }
   await rm(join(imagesDir(dataDir), artifactId), { recursive: true, force: true });
+}
+
+/** Removes one image file, and its artifact's directory once that is empty. */
+export async function removeImage(dataDir: string, storageKey: string): Promise<void> {
+  const path = imagePath(dataDir, storageKey);
+  await rm(path, { force: true });
+  await rmdir(dirname(path)).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code !== "ENOTEMPTY" && cause.code !== "ENOENT" && cause.code !== "EEXIST")
+      throw cause;
+  });
 }
 
 /** Every stored image key. Used by the reconciliation report. */

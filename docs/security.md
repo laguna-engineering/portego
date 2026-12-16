@@ -324,7 +324,8 @@ guests from any domain ([organization.md](organization.md#teams)).
 - An artifact the account cannot read answers `NOT_FOUND`, the same as an id
   that does not exist, so a guest cannot learn that it exists.
 - Admins do not bypass teams. To read a restricted folder, an admin adds
-  themselves to its team, which records who did it.
+  themselves to its team, which records who did it. An admin who empties the
+  trash deletes trashed items in restricted folders too, without reading them.
 - An invitation admits one verified address. Admission refuses an
   unverified address and `service.invalid` before it looks at invitations.
   After the first sign-in the guest is admitted by their `guests` row, on

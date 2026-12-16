@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { TestClaims } from "../auth/testing.ts";
 import { authorizeClient, callTool, registerClient } from "../mcp/testing.ts";
+import { createArtifactStore } from "../storage/artifacts.ts";
+import { pngBytes } from "../storage/testing.ts";
 import {
   createLiveTestServer,
   createTestServer,
@@ -403,5 +407,149 @@ describe("agents", () => {
     });
     await callTool(writer, "restore_folder", { id: reports });
     expect(await titles(mine)).toEqual(["Summary"]);
+  });
+});
+
+describe("purging the trash", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  beforeEach(async () => {
+    server.cleanup();
+    server = await createTestServer({
+      publicLinks: true,
+      privateArtifacts: true,
+      admins: [WORKSPACE_USER.email ?? ""],
+    });
+    mine = await server.signIn();
+    theirs = await server.signIn(OTHER);
+  });
+
+  async function uploadWithImage(
+    cookie: string,
+    title: string,
+    seed: string,
+    folderId?: string,
+  ): Promise<string> {
+    const form = new FormData();
+    form.set("file", htmlFile('<p>quarterly figures</p><img src="images/chart.png">'));
+    form.set("title", title);
+    if (folderId) form.set("folderId", folderId);
+    form.append("image", new File([pngBytes(seed)], "chart.png", { type: "image/png" }));
+    const res = await server.app.request("/api/artifacts", {
+      method: "POST",
+      headers: { cookie, origin: server.baseURL },
+      body: form,
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    return ((await res.json()) as { artifact: { id: string } }).artifact.id;
+  }
+
+  function age(days: number) {
+    const at = Date.now() - days * DAY_MS;
+    server.database.query("update artifacts set trashedAt = ? where trashedAt is not null").run(at);
+    server.database.query("update folders set trashedAt = ? where trashedAt is not null").run(at);
+  }
+
+  function files(artifactId: string) {
+    const column = (sql: string) =>
+      (server.database.query(sql).values(artifactId) as [string][]).map(([key]) => key);
+    return {
+      versions: column("select storageKey from artifactVersions where artifactId = ?").map((key) =>
+        join(server.dataDir, "artifacts", key),
+      ),
+      images: column(
+        `select artifactImages.storageKey from artifactImages
+         join artifactVersions on artifactVersions.id = artifactImages.versionId
+         where artifactVersions.artifactId = ?`,
+      ).map((key) => join(server.dataDir, "images", key)),
+    };
+  }
+
+  function count(sql: string, ...params: string[]): number {
+    return (server.database.query(sql).get(...params) as { n: number }).n;
+  }
+
+  test("deletes for good, with files and search text, what was deleted over 30 days ago, and keeps the rest", async () => {
+    const reports = await createFolder("Reports");
+    const q3 = await createFolder("Q3", reports);
+    const old = await uploadWithImage(mine, "Old figures", "a", q3);
+    await json(mine, `/api/artifacts/${old}/comments`, { method: "POST", body: { body: "hello" } });
+    const oldFiles = files(old);
+    await remove(mine, `/api/folders/${reports}`);
+    age(31);
+    const recent = await upload(mine, { title: "Recent" });
+    await remove(mine, `/api/artifacts/${recent}`);
+    server.database
+      .query("update artifacts set trashedAt = ? where id = ?")
+      .run(Date.now() - 29 * DAY_MS, recent);
+
+    expect(await server.trash.purgeExpired()).toEqual({ folderCount: 2, artifactCount: 1 });
+
+    expect(count("select count(*) as n from artifacts where id = ?", old)).toBe(0);
+    expect(count("select count(*) as n from folders where id in (?, ?)", reports, q3)).toBe(0);
+    expect(count("select count(*) as n from artifactTrashChanges where artifactId = ?", old)).toBe(
+      0,
+    );
+    // Cascade deletes must fire the triggers that keep the search index in step.
+    expect(count("select count(*) as n from searchDocuments where body like '%hello%'")).toBe(0);
+    expect(count("select count(*) as n from searchDocuments where title = 'Old figures'")).toBe(0);
+    expect(count("select count(*) as n from searchDocuments where body like '%quarterly%'")).toBe(
+      1,
+    );
+    for (const path of [...oldFiles.versions, ...oldFiles.images])
+      expect(existsSync(path)).toBe(false);
+    expect(existsSync(join(server.dataDir, "images", old))).toBe(false);
+
+    expect((await trash(mine)).artifacts.map((artifact) => artifact.id)).toEqual([recent]);
+    for (const path of files(recent).versions) expect(existsSync(path)).toBe(true);
+  });
+
+  test("removes the images a merged artifact left under its own id", async () => {
+    const into = await uploadWithImage(mine, "Plan", "a");
+    const from = await uploadWithImage(mine, "Plan, again", "b");
+    createArtifactStore({ database: server.database, dataDir: server.dataDir }).mergeInto(
+      into,
+      from,
+    );
+    const { images } = files(into);
+    expect(images.some((path) => path.includes(from))).toBe(true);
+
+    await remove(mine, `/api/artifacts/${into}`);
+    age(31);
+    await server.trash.purgeExpired();
+
+    for (const path of images) expect(existsSync(path)).toBe(false);
+    expect(existsSync(join(server.dataDir, "images", from))).toBe(false);
+  });
+
+  test("keeps an expired folder that still holds a live artifact, so it does not move to Home", async () => {
+    const reports = await createFolder("Reports");
+    await remove(mine, `/api/folders/${reports}`);
+    age(31);
+    const live = await upload(mine, { title: "Live" });
+    server.database.query("update artifacts set folderId = ? where id = ?").run(reports, live);
+
+    expect(await server.trash.purgeExpired()).toEqual({ folderCount: 0, artifactCount: 0 });
+    expect(
+      count("select count(*) as n from artifacts where id = ? and folderId = ?", live, reports),
+    ).toBe(1);
+  });
+
+  test("lets only an admin empty the trash, which takes what the admin cannot read too", async () => {
+    const own = await upload(mine, { title: "Mine" });
+    const diary = await upload(theirs, { title: "Diary", visibility: "private" });
+    await remove(mine, `/api/artifacts/${own}`);
+    await remove(theirs, `/api/artifacts/${diary}`);
+    expect((await trash(mine)).artifacts.map((artifact) => artifact.id)).toEqual([own]);
+
+    expect((await call(theirs, "/api/trash/empty", { method: "POST" })).status).toBe(403);
+    expect((await trash(theirs)).artifacts.map((artifact) => artifact.id)).toContain(diary);
+
+    expect(await json(mine, "/api/trash/empty", { method: "POST" })).toEqual({
+      folderCount: 0,
+      artifactCount: 2,
+    });
+    expect(await trash(theirs)).toEqual({ folders: [], artifacts: [] });
+    expect(count("select count(*) as n from artifacts")).toBe(0);
   });
 });

@@ -7,6 +7,7 @@ import {
   type TrashArtifact,
   type TrashFolder,
 } from "./api.ts";
+import { EmptyTrashDialog } from "./FolderDialogs.tsx";
 import { formatRelativeTime } from "./format.ts";
 import { FolderIcon, RestoreIcon, TextIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
@@ -34,8 +35,9 @@ function deleted(item: { trashedByName: string; trashedAt: string }): string {
 }
 
 /** The deleted folders and artifacts the reader could read, each with Restore. */
-export function Trash() {
+export function Trash({ admin = false }: { admin?: boolean }) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [emptying, setEmptying] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problems, setProblems] = useState<Record<string, string>>({});
 
@@ -114,10 +116,19 @@ export function Trash() {
             Trash
           </h2>
         </div>
+        {admin ? (
+          <button type="button" className="danger" onClick={() => setEmptying(true)}>
+            Empty trash
+          </button>
+        ) : null}
       </div>
       <p className="hint">
-        Deleted folders and artifacts stay here. Anyone who could read them can restore them.
+        Deleted folders and artifacts stay here for 30 days, then they are deleted for good. Anyone
+        who could read them can restore them.
       </p>
+      {emptying ? (
+        <EmptyTrashDialog onEmptied={() => void refresh()} onClose={() => setEmptying(false)} />
+      ) : null}
       {load.status === "loading" ? <p className="hint">Loading the trash…</p> : null}
       {load.status === "error" ? (
         <p className="problem" role="alert">

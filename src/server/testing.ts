@@ -153,6 +153,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     store: createTrashStore(database),
     folders: organizationStore,
     artifacts: artifactStore,
+    dataDir,
     events,
     access,
   });

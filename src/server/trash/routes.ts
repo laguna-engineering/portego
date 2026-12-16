@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { ServiceError } from "../artifacts/errors.ts";
+import { requireAdmin } from "../auth/admins.ts";
 import { type AppEnv, currentUser, requireUser } from "../auth/middleware.ts";
 import type { TrashService } from "./service.ts";
 
 /** Mounted under /api. Deleting a folder or an artifact moves it to the trash. */
-export function trashRoutes(service: TrashService): Hono<AppEnv> {
+export function trashRoutes(service: TrashService, admins: readonly string[]): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
   const inApp = { inApp: true };
 
@@ -44,6 +45,8 @@ export function trashRoutes(service: TrashService): Hono<AppEnv> {
     service.restoreArtifacts([c.req.param("id")], currentUser(c).id, inApp);
     return c.body(null, 204);
   });
+
+  routes.post("/trash/empty", requireAdmin(admins), async (c) => c.json(await service.empty()));
 
   return routes;
 }

@@ -332,7 +332,7 @@ export function App() {
               onOpenTrash={() => navigate("/trash")}
               onDeleted={showUndo}
             />
-            <Trash />
+            <Trash admin={admin} />
           </div>
         ) : null}
 

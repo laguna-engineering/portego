@@ -245,7 +245,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     "/api",
     organizationRoutes(options.organization, { admins: options.authConfig.admins }),
   );
-  app.route("/api", trashRoutes(options.trash));
+  app.route("/api", trashRoutes(options.trash, options.authConfig.admins));
 
   const issuePreview = createPreviewIssuer({
     secret: options.signingSecret,

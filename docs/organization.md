@@ -42,6 +42,12 @@ its own. An item whose folder is still in the trash is restored at the top
 level or in Home. A trashed folder no longer holds its name, so restoring it
 next to a folder that took the name is refused until one of them is renamed.
 
+Items stay in the trash for 30 days. The server then deletes them for good,
+with their versions, comments, and stored files. It checks at startup and every
+6 hours. An admin can empty the trash earlier from the Trash view, which
+deletes every item in it, including the ones the admin cannot read. A purge
+cannot be undone, and it also removes the delete from the activity feed.
+
 While an artifact is in the trash, every route answers as if it did not exist,
 its public link stops working, and its title can be reused. Its creator sees the
 delete and the restore in the activity feed, whatever they follow.

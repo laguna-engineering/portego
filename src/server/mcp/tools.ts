@@ -1082,7 +1082,7 @@ function registerFolderTools(server: McpServer, context: ToolContext): void {
       description:
         "Move a shared folder to the trash, with its subfolders and the artifacts in them. " +
         "Artifacts that only another person can read go to that person's Home instead. " +
-        "Anyone who could read them can restore them with restore_folder.",
+        "Anyone who could read them can restore them with restore_folder within 30 days.",
       inputSchema: { id: z.string() },
       outputSchema: { deleted: z.boolean() },
     },
@@ -1119,7 +1119,7 @@ function registerTrashTools(server: McpServer, context: ToolContext): void {
     {
       title: "Delete artifact",
       description:
-        "Move an artifact to the trash. Anyone who could read it can restore it with restore_artifact.",
+        "Move an artifact to the trash. Anyone who could read it can restore it with restore_artifact within 30 days.",
       inputSchema: { id: z.string().describe("The artifact id.") },
       outputSchema: { deleted: z.boolean() },
     },

@@ -78,6 +78,21 @@ export type TrashStore = {
   list: () => { folders: TrashedFolder[]; artifacts: TrashedArtifact[] };
   /** Folders and artifacts in a trashed folder's batch, under it. */
   batchContents: (folderId: string) => { folderIds: string[]; artifactIds: string[] };
+  /**
+   * Deletes for good what was trashed before `cutoff`. Returns the stored
+   * files the deleted rows pointed at, for the caller to remove.
+   */
+  purge: (cutoff: number) => PurgeResult;
+};
+
+export type PurgeResult = {
+  artifactIds: string[];
+  folderIds: string[];
+  /** Expired folders that still hold something, so they stay. */
+  keptFolderIds: string[];
+  versionKeys: string[];
+  /** Image files no remaining row uses. */
+  imageKeys: string[];
 };
 
 /** `inApp`: done in the web app, so the actor's own feed leaves it out. */
@@ -332,6 +347,64 @@ export function createTrashStore(database: Database): TrashStore {
         )
         .all() as ArtifactRow[];
       return { folders: folders.map(toFolder), artifacts: artifacts.map(toArtifact) };
+    },
+
+    purge(cutoff) {
+      const column = (sql: string, ...params: (string | number)[]) =>
+        (database.query(sql).values(...params) as [string][]).map(([value]) => value);
+      return database.transaction(() => {
+        const artifactIds = column("select id from artifacts where trashedAt < ?", cutoff);
+        const ids = JSON.stringify(artifactIds);
+        const versionKeys = column(
+          `select storageKey from artifactVersions
+           where artifactId in (select value from json_each(?))`,
+          ids,
+        );
+        // A merge leaves image files under the merged artifact's id, so the
+        // keys come from the rows, never from the directory name.
+        const imageKeys = column(
+          `select distinct artifactImages.storageKey from artifactImages
+           join artifactVersions on artifactVersions.id = artifactImages.versionId
+           where artifactVersions.artifactId in (select value from json_each(?))`,
+          ids,
+        );
+        database
+          .query("delete from artifacts where id in (select value from json_each(?))")
+          .run(ids);
+        const stillUsed = new Set(
+          column(
+            "select storageKey from artifactImages where storageKey in (select value from json_each(?))",
+            JSON.stringify(imageKeys),
+          ),
+        );
+
+        // Deepest first, as parentId is `on delete restrict`. A folder that
+        // still holds a folder or an artifact stays: deleting it would move
+        // its artifacts to Home, where more people can read them.
+        const folderIds: string[] = [];
+        for (;;) {
+          const leaves = column(
+            `select id from folders
+             where trashedAt < ?
+               and not exists (select 1 from folders child where child.parentId = folders.id)
+               and not exists (select 1 from artifacts where artifacts.folderId = folders.id)`,
+            cutoff,
+          );
+          if (leaves.length === 0) break;
+          database
+            .query("delete from folders where id in (select value from json_each(?))")
+            .run(JSON.stringify(leaves));
+          folderIds.push(...leaves);
+        }
+
+        return {
+          artifactIds,
+          folderIds,
+          keptFolderIds: column("select id from folders where trashedAt < ?", cutoff),
+          versionKeys,
+          imageKeys: imageKeys.filter((key) => !stillUsed.has(key)),
+        };
+      })();
     },
   };
 }
