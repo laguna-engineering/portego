@@ -21,6 +21,8 @@ export type MastheadProps = {
   children?: ReactNode;
   /** The page's rows in the phone menu, above the account. A row calls `close` to dismiss the menu. */
   menu?: (close: () => void) => ReactNode;
+  /** False on a page whose header fits a phone without the menu. The account button then stays in the masthead. */
+  phoneMenu?: boolean;
   /** A short message shown just below the masthead, e.g. a change someone else made. */
   notice?: { message: string; onSelect: () => void } | null;
   /** A message with an action, shown below the masthead until the page clears it. */
@@ -37,6 +39,7 @@ export function Masthead({
   onOpenTrash,
   children,
   menu,
+  phoneMenu = true,
   notice,
   alert,
 }: MastheadProps) {
@@ -52,7 +55,7 @@ export function Masthead({
   }, [menuOpen]);
 
   return (
-    <header className="masthead">
+    <header className={phoneMenu ? "masthead" : "masthead no-phone-menu"}>
       <button type="button" className="wordmark" onClick={onHome}>
         {/* Decorative: the text beside it already names the button. */}
         <img src="/branding/logo-mark.png" alt="" width="22" height="22" />
@@ -61,15 +64,17 @@ export function Masthead({
       {children}
       <NotificationBell onOpenArtifact={onOpenArtifact} onOpenTrash={onOpenTrash} />
       {/* A phone has no room for the account or a page's controls, so there they are a menu. */}
-      <button
-        type="button"
-        className="icon-button menu-toggle"
-        aria-label={menuOpen ? "Close menu" : "Menu"}
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((open) => !open)}
-      >
-        {menuOpen ? <CloseIcon /> : <MenuIcon />}
-      </button>
+      {phoneMenu ? (
+        <button
+          type="button"
+          className="icon-button menu-toggle"
+          aria-label={menuOpen ? "Close menu" : "Menu"}
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {menuOpen ? <CloseIcon /> : <MenuIcon />}
+        </button>
+      ) : null}
       {menuOpen ? (
         <>
           {/* Taps on an artifact's frame never reach this document, so an element has to catch them. */}

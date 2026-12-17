@@ -25,7 +25,7 @@ import {
 import type { FindResult } from "./Search.tsx";
 import { effectiveLevel, useSubscription } from "./Watch.tsx";
 
-export type Organizing = "tags" | "folder" | "watch" | "search" | "share";
+export type Organizing = "tags" | "folder" | "watch" | "search" | "share" | "more";
 
 /** Whether a live event reloads the open artifact, and whether it counts as seen. */
 function liveEventEffect(event: LiveEvent, id: string): { reload: boolean; seen: boolean } {

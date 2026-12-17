@@ -29,13 +29,6 @@ export function ArtifactHeader({
 }) {
   const actions: [ReactNode, string][] = [
     [<Icons.LinkIcon key="l" />, "Copy link"],
-    [<Icons.CheckIcon key="c" />, "Mark solved"],
-    [<Icons.ArchiveIcon key="a" />, "Archive"],
-    [<Icons.ShareIcon key="s" />, "Share"],
-    [<Icons.DownloadIcon key="d" />, "Download source"],
-    [<Icons.TextIcon key="t" />, "View markdown"],
-    [<Icons.TagIcon key="g" />, "Tags"],
-    [<Icons.FolderIcon key="f" />, "Move to folder"],
     [<Icons.EyeIcon key="e" />, "Watch"],
   ];
   return (
@@ -61,7 +54,7 @@ export function ArtifactHeader({
           </h1>
           {version ? (
             <button type="button" className="version-pill" title="Show versions">
-              v{version}
+              <Icons.VersionsIcon />v{version}
             </button>
           ) : null}
         </div>
@@ -78,27 +71,30 @@ export function ArtifactHeader({
         </p>
       </div>
       <div className="full-actions">
-        {actions.map(([icon, label]) => (
-          <Button key={label} icon={icon} iconOnly>
-            {label}
-          </Button>
-        ))}
-        <span className="full-actions-divider" aria-hidden="true" />
         <button
           type="button"
-          className="icon-button icon-only"
+          className="icon-button full-comments"
           aria-pressed={panelOpen}
           aria-expanded={panelOpen}
         >
           <Icons.CommentIcon />
-          <span>Versions &amp; comments</span>
+          <span>Comments</span>
           {comments > 0 ? (
             <b className="count-badge" aria-hidden="true">
               {comments > 99 ? "99+" : comments}
             </b>
           ) : null}
         </button>
-        <Button icon={<Icons.SearchIcon />} iconOnly>
+        {actions.map(([icon, label]) => (
+          <Button key={label} icon={icon} iconOnly className="labelled-wide full-primary">
+            {label}
+          </Button>
+        ))}
+        <Button icon={<Icons.MoreIcon />} iconOnly className="labelled-wide full-more">
+          More
+        </Button>
+        <span className="full-actions-divider" aria-hidden="true" />
+        <Button icon={<Icons.SearchIcon />} iconOnly className="full-search">
           Search
         </Button>
       </div>

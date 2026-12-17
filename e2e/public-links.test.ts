@@ -36,7 +36,11 @@ describe("a public link", () => {
 
     const creator = await (await app.signedIn()).newPage();
     await creator.goto(`${app.server.origin}/a/${id}`);
-    await creator.getByRole("button", { name: "Share" }).click();
+    await creator.getByRole("button", { name: "More" }).click();
+    await creator
+      .getByRole("dialog", { name: "More actions" })
+      .getByRole("button", { name: "Share" })
+      .click();
     await creator.getByRole("button", { name: /Anyone with the link/ }).click();
     await creator.waitForFunction(() =>
       document

@@ -1941,11 +1941,10 @@ button.danger {
 /* Full-screen header --------------------------------------------------- */
 
 /* The artifact's name, metadata and actions, between the wordmark and the
-   account. It takes the room the two ends leave and wraps below them when
-   the window is narrow. */
+   bell. It takes the room the two ends leave. */
 .full-header {
   position: relative;
-  flex: 1 1 24rem;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -1954,22 +1953,33 @@ button.danger {
   flex-wrap: wrap;
 }
 
-/* Title and metadata share one line, so the masthead keeps the height it has
-   on every other page. The metadata is centred on the title rather than set
-   on its baseline: at its smaller size it reads as sitting low otherwise.
-   Exact centring reads as slightly high, so it sits a little below that,
-   part of the way to the baseline. */
+/* The title over its metadata. It takes the room the actions leave and gives
+   it up with an ellipsis, so the actions never wrap below it. The two lines
+   fit in the height of the gallery's search field, so the masthead keeps its
+   height when an artifact opens. */
 .full-title {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  flex-direction: column;
 }
 
 .full-title .detail-meta {
-  position: relative;
-  top: 0.05em;
+  line-height: 1.3;
+}
+
+/* Until its font loads, a fallback's metrics on the baseline would make the
+   line taller. */
+.full-title .filename {
+  vertical-align: top;
+}
+
+.full-title h1,
+.full-title .detail-meta {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The folder link and the title. It shrinks so a long title still ends in an
@@ -2000,6 +2010,9 @@ button.danger {
 
 .version-pill {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
   font-size: 0.72rem;
@@ -2009,6 +2022,11 @@ button.danger {
 
 .version-pill:hover {
   color: var(--ink);
+}
+
+.version-pill .icon {
+  width: 0.75rem;
+  height: 0.75rem;
 }
 
 .full-title h1 {
@@ -2024,10 +2042,10 @@ button.danger {
 }
 
 .full-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  flex-wrap: wrap;
 }
 
 .full-actions-divider {
@@ -2066,6 +2084,58 @@ button.danger {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   text-align: start;
+}
+
+/* Rows of actions: More, and the phone menu. */
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0.65rem 1rem;
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.menu-row:hover {
+  background: var(--surface-sunken);
+}
+
+.menu-row[aria-pressed="true"],
+.menu-row[data-active] {
+  color: var(--accent);
+}
+
+.menu-row[data-dot]::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.popover.more-menu {
+  width: 15rem;
+  gap: 0;
+  padding: 0.25rem 0;
+  overflow: hidden;
+}
+
+.menu-group {
+  display: grid;
+}
+
+.menu-group + .menu-group {
+  border-top: 1px solid var(--line);
+}
+
+/* Copy link and Watch have buttons of their own above a phone's width. */
+.menu-group.phone-only {
+  display: none;
 }
 
 .popover-options {
@@ -2128,26 +2198,46 @@ button.danger {
   padding-top: 0.4rem;
 }
 
-/* On a wide window the header stays on one row whatever the fonts measure: the
-   title and metadata give up room with an ellipsis instead of wrapping, so the
-   masthead keeps its height. */
+/* A wide window has room for the labels of Copy link, Watch and More. Undoes
+   the tooltip rule for spans in icon-only buttons. */
 @media (min-width: 64rem) {
-  .full-header,
-  .full-title,
-  .full-actions {
-    flex-wrap: nowrap;
+  .icon-button.icon-only.labelled-wide {
+    padding: 0.35rem 0.7rem;
   }
 
-  .full-actions {
-    flex-shrink: 0;
+  .icon-button.icon-only.labelled-wide span {
+    position: static;
+    transform: none;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    opacity: 1;
   }
+}
 
-  .full-title h1,
-  .full-title .detail-meta {
-    min-width: 0;
-    white-space: nowrap;
+/* Just above a phone's width the title needs the room of the Comments label.
+   The label stays for assistive technology, as on a phone. */
+@media (34rem < width < 45rem) {
+  .full-comments span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* Between a phone and a wide window the logo alone is the way home. The label
+   stays the button's accessible name. */
+@media (34rem < width < 64rem) {
+  .no-phone-menu .wordmark {
+    gap: 0;
+  }
+
+  .no-phone-menu .wordmark-label::before {
+    display: none;
   }
 }
 
@@ -2370,8 +2460,10 @@ button.danger {
   display: none;
 }
 
-/* On a phone the masthead is the wordmark with the menu button, and full
-   screen a second row with the title. Everything else moves into the menu. */
+/* On a phone the masthead is the wordmark with the menu button. Everything
+   else moves into the menu. Full screen, the wordmark shares its row with
+   Search, the bell and the account, and a second row holds the title with
+   Comments and More. */
 @media (max-width: 34rem) {
   .masthead {
     gap: 0.5rem 0.75rem;
@@ -2379,15 +2471,55 @@ button.danger {
     margin-bottom: 1rem;
   }
 
-  /* Its children join the masthead's own rows. */
-  .full-header {
+  /* Their children join the masthead's own rows. */
+  .full-header,
+  .full-actions {
     display: contents;
   }
 
-  .full-actions,
+  .full-primary,
+  .full-actions-divider,
   .masthead-end,
-  .full-title .meta-extra {
+  .full-title .meta-extra,
+  .version-pill {
     display: none;
+  }
+
+  .no-phone-menu .masthead-end {
+    display: flex;
+  }
+
+  .no-phone-menu .wordmark {
+    margin-right: auto;
+  }
+
+  .no-phone-menu .bell {
+    margin-left: 0;
+  }
+
+  /* Ends the first row. The row gap shows on both of its sides. */
+  .full-header::before {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .no-phone-menu {
+    row-gap: 0.25rem;
+  }
+
+  .full-comments,
+  .full-more {
+    order: 2;
+  }
+
+  .menu-group.phone-only {
+    display: grid;
+  }
+
+  /* Under More, at the right. */
+  .popover.more-menu {
+    left: auto;
   }
 
   /* Above the backdrop, so the same button closes the menu. */
@@ -2399,27 +2531,15 @@ button.danger {
   }
 
   .full-title {
-    order: 1;
-    flex: 1 1 100%;
-    flex-wrap: nowrap;
-    gap: 0.6rem;
+    order: 2;
   }
 
   .full-title h1 {
     font-size: 1rem;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .full-title .detail-meta {
-    flex: none;
-    white-space: nowrap;
   }
 
   .full-header .problem {
-    order: 2;
+    order: 3;
   }
 
   .masthead-search {
@@ -2469,27 +2589,6 @@ button.danger {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     overflow: hidden;
-  }
-
-  .menu-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    width: 100%;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    padding: 0.65rem 1rem;
-    font-size: 0.9rem;
-    text-align: left;
-  }
-
-  .menu-row:hover {
-    background: var(--surface-sunken);
-  }
-
-  .menu-row[aria-pressed="true"] {
-    color: var(--accent);
   }
 
   .masthead-menu-account {

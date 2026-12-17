@@ -75,7 +75,7 @@ function Popover({
   });
 
   useEffect(() => {
-    // On a phone the control that opened the panel was in the menu, which has closed.
+    // The control that opened the panel may have been in a menu, which has closed.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     input.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {

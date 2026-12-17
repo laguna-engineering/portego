@@ -414,7 +414,7 @@ export const CARDS: Card[] = [
     name: "ArtifactHeader",
     group: "Artifact view",
     height: 140,
-    subtitle: "Folder link, title with badges, version pill, meta, and the icon actions.",
+    subtitle: "Folder link, title with badges, version pill, meta, and the actions.",
     padded: false,
     render: `
       h(P.Masthead,null, h(P.ArtifactHeader,{title:'Q4 retention report',folder:'Reports',version:3,comments:2,panelOpen:true,badges:[{label:'public link'}],meta:'40 minutes ago · 1.2 KiB',filename:'retention-q4.html'}))
@@ -423,9 +423,11 @@ export const CARDS: Card[] = [
       "The artifact's header inside the masthead: folder link, title with badges, version pill, meta and actions.",
     source: `${STATIC} \`src/web/ArtifactFull.tsx\`.`,
     usage: [
-      "The actions are icon-only buttons in this order: Copy link, Mark solved (or Reopen), Archive (or Restore), Share, Download source, View markdown (or View preview), Tags, Move to folder, Watch. A divider comes before Versions & comments and Search.",
+      "The bar holds Comments, Copy link, Watch and More, then a divider and Search. From 64rem, Copy link, Watch and More show their labels; below, they are icons with tooltips, and Comments keeps its label.",
+      "The version pill, with a clock icon, shows on every artifact and opens the panel at the versions. A phone leaves it out.",
+      "More opens a menu: Tags, Move to folder, Mark solved (or Reopen), Share, View markdown (or View preview), Download source, then Archive (or Restore) and Delete. On a phone it also holds Copy link and Watch.",
       "Share shows where public links are on. Where only private artifacts are on, the creator gets Make private or Share with everyone in its place.",
-      "Versions & comments carries the number of open threads, up to 99+.",
+      "Comments carries the number of open threads, up to 99+.",
     ],
     props: "title, folder, version, badges, creator, meta, filename, panelOpen, comments",
   },

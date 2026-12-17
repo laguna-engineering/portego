@@ -78,6 +78,12 @@ function renderFull(overrides: Partial<ArtifactFullProps> = {}) {
   return render(<ArtifactFull {...fullProps(overrides)} />);
 }
 
+/** Opens the More popover and returns it, scoped so its rows can be queried. */
+async function openMore() {
+  await userEvent.click(await screen.findByRole("button", { name: "More" }));
+  return within(await screen.findByRole("dialog", { name: "More actions" }));
+}
+
 /**
  * The preview's document is untrusted and normally talks back over
  * `postMessage`. happy-dom gives every iframe a real `contentWindow`, so
@@ -183,10 +189,10 @@ describe("actions", () => {
     });
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Mark solved" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Mark solved" }));
 
     expect(await screen.findByText("solved")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Reopen" })).toBeDefined();
+    expect((await openMore()).getByRole("button", { name: "Reopen" })).toBeDefined();
     expect(sent).toEqual([
       { path: "/api/artifacts/artifact-1/status", method: "PATCH", body: { status: "solved" } },
     ]);
@@ -201,10 +207,10 @@ describe("actions", () => {
     });
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Archive" }));
 
     expect(await screen.findByText("archived")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Restore" })).toBeDefined();
+    expect((await openMore()).getByRole("button", { name: "Restore" })).toBeDefined();
     expect(sent).toEqual([
       { path: "/api/artifacts/artifact-1/archived", method: "PATCH", body: { archived: true } },
     ]);
@@ -224,7 +230,7 @@ describe("actions", () => {
     const deleted: [Undo, string | null][] = [];
     renderFull({ onDeleted: (undo, folderId) => deleted.push([undo, folderId]) });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: `Delete ${filed.title}` });
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
 
@@ -248,10 +254,10 @@ describe("actions", () => {
     });
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Make private" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Make private" }));
     expect(await screen.findByText("private")).toBeDefined();
-    await userEvent.click(screen.getByRole("button", { name: "Share with everyone" }));
-    expect(await screen.findByRole("button", { name: "Make private" })).toBeDefined();
+    await userEvent.click((await openMore()).getByRole("button", { name: "Share with everyone" }));
+    expect((await openMore()).getByRole("button", { name: "Make private" })).toBeDefined();
     expect(sent).toEqual([{ visibility: "private" }, { visibility: "shared" }]);
   });
 
@@ -259,16 +265,18 @@ describe("actions", () => {
     stubFetch(answer);
     renderFull({ currentUserId: "user-2" });
 
-    await screen.findByRole("button", { name: "Mark solved" });
-    expect(screen.queryByRole("button", { name: "Make private" })).toBeNull();
+    const more = await openMore();
+    await more.findByRole("button", { name: "Mark solved" });
+    expect(more.queryByRole("button", { name: "Make private" })).toBeNull();
   });
 
   test("does not offer privacy on a deployment that turned private artifacts off", async () => {
     stubFetch(answer);
     renderFull({ privateArtifacts: false });
 
-    await screen.findByRole("button", { name: "Mark solved" });
-    expect(screen.queryByRole("button", { name: "Make private" })).toBeNull();
+    const more = await openMore();
+    await more.findByRole("button", { name: "Mark solved" });
+    expect(more.queryByRole("button", { name: "Make private" })).toBeNull();
   });
 
   describe("with public links", () => {
@@ -288,8 +296,9 @@ describe("actions", () => {
       });
       renderFull({ publicLinks: true });
 
-      await userEvent.click(await screen.findByRole("button", { name: "Share" }));
-      expect(screen.queryByRole("button", { name: "Make private" })).toBeNull();
+      const more = await openMore();
+      expect(more.queryByRole("button", { name: "Make private" })).toBeNull();
+      await userEvent.click(more.getByRole("button", { name: "Share" }));
       const dialog = screen.getByRole("dialog", { name: "Share" });
       expect(
         within(dialog).getByRole("button", { name: /Everyone signed in/, pressed: true }),
@@ -312,7 +321,7 @@ describe("actions", () => {
       stubFetch(answer);
       renderFull({ publicLinks: true, privateArtifacts: false });
 
-      await userEvent.click(await screen.findByRole("button", { name: "Share" }));
+      await userEvent.click((await openMore()).getByRole("button", { name: "Share" }));
       const dialog = screen.getByRole("dialog", { name: "Share" });
       expect(within(dialog).queryByRole("button", { name: /Only me/ })).toBeNull();
       expect(within(dialog).getByRole("button", { name: /Anyone with the link/ })).toBeDefined();
@@ -322,7 +331,7 @@ describe("actions", () => {
       stubFetch(answer);
       renderFull({ publicLinks: true, currentUserId: "user-2" });
 
-      await userEvent.click(await screen.findByRole("button", { name: "Share" }));
+      await userEvent.click((await openMore()).getByRole("button", { name: "Share" }));
       const dialog = screen.getByRole("dialog", { name: "Share" });
       expect(within(dialog).queryByRole("button", { name: /Only me/ })).toBeNull();
       expect(within(dialog).getByRole("button", { name: /Anyone with the link/ })).toBeDefined();
@@ -333,9 +342,9 @@ describe("actions", () => {
     stubFetch(answer);
     renderFull();
 
-    const link = (await screen.findByRole("link", {
+    const link = (await openMore()).getByRole("link", {
       name: "Download source",
-    })) as HTMLAnchorElement;
+    }) as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("/api/artifacts/artifact-1/source");
     expect(link.getAttribute("download")).toBe("chart.html");
   });
@@ -348,12 +357,42 @@ describe("actions", () => {
     );
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Mark solved" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Mark solved" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe("Not yours to change.");
     // The failed change did not replace the artifact with an error page.
     expect(screen.getByRole("heading", { name: /Sales chart/ })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Mark solved" })).toBeDefined();
+    expect((await openMore()).getByRole("button", { name: "Mark solved" })).toBeDefined();
+  });
+
+  test("opens the panel from the version pill even with a single version", async () => {
+    stubFetch(answer);
+    renderFull();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show versions, viewing version 1" }),
+    );
+
+    expect(await screen.findByRole("button", { name: "Comments", pressed: true })).toBeDefined();
+  });
+
+  test("choosing an action in More closes it; Escape closes More and returns focus to its button", async () => {
+    stubFetch((path) => {
+      if (!path.endsWith("/archived")) return answer(path);
+      return { body: { artifact: artifact({ archivedAt: new Date().toISOString() }) } };
+    });
+    renderFull();
+
+    await userEvent.click((await openMore()).getByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("dialog", { name: "More actions" })).toBeNull();
+
+    const opener = await screen.findByRole("button", { name: "More" });
+    await userEvent.click(opener);
+    await screen.findByRole("dialog", { name: "More actions" });
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "More actions" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 });
 
@@ -495,7 +534,7 @@ describe("organizing", () => {
     stubOrganization(artifact({ folder: { id: "launch", name: "Launch", parentId: "lampo" } }));
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Move to folder" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Move to folder" }));
     const dialog = await screen.findByRole("dialog", { name: "Move to folder" });
     await within(dialog).findByText("Portego");
 
@@ -510,8 +549,8 @@ describe("organizing", () => {
     const sent = stubOrganization();
     renderFull();
 
-    const opener = await screen.findByRole("button", { name: "Move to folder" });
-    await userEvent.click(opener);
+    const opener = await screen.findByRole("button", { name: "More" });
+    await userEvent.click((await openMore()).getByRole("button", { name: "Move to folder" }));
     await userEvent.click(await screen.findByRole("button", { name: "Portego" }));
 
     await waitFor(() =>
@@ -531,7 +570,7 @@ describe("organizing", () => {
     stubOrganization();
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Move to folder" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Move to folder" }));
     await userEvent.type(await screen.findByRole("searchbox"), "laun");
 
     expect(await screen.findByRole("button", { name: "Lampo › Launch" })).toBeDefined();
@@ -542,7 +581,7 @@ describe("organizing", () => {
     const sent = stubOrganization();
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Move to folder" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Move to folder" }));
     const search = await screen.findByRole("searchbox");
     await screen.findByRole("button", { name: "Portego" });
     await userEvent.type(search, "Events{Enter}");
@@ -564,7 +603,7 @@ describe("organizing", () => {
     stubOrganization();
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Move to folder" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Move to folder" }));
     await screen.findByRole("button", { name: "Portego" });
     await userEvent.type(screen.getByRole("searchbox"), "portego");
 
@@ -575,7 +614,7 @@ describe("organizing", () => {
     const sent = stubOrganization(artifact({ tags: [{ id: "launch", name: "launch" }] }));
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Tags" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Tags" }));
     const dialog = await screen.findByRole("dialog", { name: "Tags" });
     await userEvent.click(await within(dialog).findByRole("button", { name: "review" }));
     await within(dialog).findByRole("button", { name: "review", pressed: true });
@@ -593,24 +632,26 @@ describe("organizing", () => {
     stubOrganization(artifact({ tags: [{ id: "launch", name: "launch" }] }));
     renderFull();
 
-    const opener = await screen.findByRole("button", { name: "Tags" });
-    expect(opener.hasAttribute("data-dot")).toBe(true);
+    let more = await openMore();
+    expect(more.getByRole("button", { name: "Tags" }).hasAttribute("data-dot")).toBe(true);
 
-    await userEvent.click(opener);
+    await userEvent.click(more.getByRole("button", { name: "Tags" }));
     const dialog = await screen.findByRole("dialog", { name: "Tags" });
     await userEvent.click(
       await within(dialog).findByRole("button", { name: "launch", pressed: true }),
     );
     await within(dialog).findByRole("button", { name: "launch", pressed: false });
+    await userEvent.keyboard("{Escape}");
 
-    expect(opener.hasAttribute("data-dot")).toBe(false);
+    more = await openMore();
+    expect(more.getByRole("button", { name: "Tags" }).hasAttribute("data-dot")).toBe(false);
   });
 
   test("creates a tag from a new name and applies it", async () => {
     const sent = stubOrganization();
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Tags" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Tags" }));
     await screen.findByRole("button", { name: "review" });
     await userEvent.type(screen.getByRole("searchbox"), "metrics{Enter}");
 
@@ -629,7 +670,7 @@ describe("organizing", () => {
     const sent = stubOrganization();
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Tags" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Tags" }));
     await screen.findByRole("dialog", { name: "Tags" });
     await userEvent.keyboard("{Escape}");
 
@@ -650,7 +691,7 @@ describe("organizing", () => {
     });
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Tags" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "Tags" }));
     await userEvent.click(await screen.findByRole("button", { name: "review" }));
 
     const dialog = screen.getByRole("dialog", { name: "Tags" });
@@ -666,14 +707,16 @@ describe("views", () => {
     renderFull();
 
     await screen.findByTitle("Preview of Sales chart");
-    const toggle = screen.getByRole("button", { name: "View markdown" });
+    let more = await openMore();
+    const toggle = more.getByRole("button", { name: "View markdown" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
 
     await userEvent.click(toggle);
 
     expect(await screen.findByText(/# Sales chart/)).toBeDefined();
     expect(screen.queryByTitle("Preview of Sales chart")).toBeNull();
-    const back = screen.getByRole("button", { name: "View preview" });
+    more = await openMore();
+    const back = more.getByRole("button", { name: "View preview" });
     expect(back.getAttribute("aria-pressed")).toBe("true");
 
     await userEvent.click(back);
@@ -713,7 +756,7 @@ describe("version changes", () => {
   }
 
   async function compare(label: string) {
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await userEvent.click(await screen.findByRole("button", { name: label }));
   }
 
@@ -728,7 +771,7 @@ describe("version changes", () => {
     stubFetch(answer);
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await screen.findByRole("button", { name: "Version 1, current" });
     expect(screen.queryByRole("button", { name: /^Compare/ })).toBeNull();
   });
@@ -737,7 +780,7 @@ describe("version changes", () => {
     stubFetch(twoVersions);
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await screen.findByRole("button", { name: "Compare version 2 with version 1" });
     expect(screen.getAllByRole("button", { name: /^Compare/ })).toHaveLength(1);
   });
@@ -762,7 +805,7 @@ describe("version changes", () => {
     stubFetch(twoVersions);
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await userEvent.click(await screen.findByRole("button", { name: "Version 1" }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Compare version 1 with version 2" }),
@@ -853,7 +896,7 @@ describe("comments panel", () => {
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
     const sent = stubPostMessage(frame);
 
-    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    const toggle = await screen.findByRole("button", { name: "Comments" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
@@ -891,7 +934,7 @@ describe("comments panel", () => {
     });
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
 
     await sendFromFrame(frame, {
       type: "selection",
@@ -918,7 +961,7 @@ describe("comments panel", () => {
     stubFetch(answer);
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
-    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    const toggle = await screen.findByRole("button", { name: "Comments" });
     await userEvent.click(toggle);
     await sendFromFrame(frame, {
       type: "selection",
@@ -934,7 +977,7 @@ describe("comments panel", () => {
   test("closes the panel on a click elsewhere on the page, and stays open on a click inside it", async () => {
     stubFetch(answer);
     renderFull();
-    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    const toggle = await screen.findByRole("button", { name: "Comments" });
     await userEvent.click(toggle);
     const panel = await screen.findByRole("dialog", { name: "Versions and comments" });
 
@@ -948,7 +991,7 @@ describe("comments panel", () => {
   test("closes the panel on Escape, after any popover over it", async () => {
     stubFetch(answer);
     renderFull();
-    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    const toggle = await screen.findByRole("button", { name: "Comments" });
     await userEvent.click(toggle);
     await userEvent.keyboard("/");
     await screen.findByRole("dialog", { name: "Search" });
@@ -984,7 +1027,7 @@ describe("comments panel", () => {
         : answer(path),
     );
     renderFull();
-    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    const toggle = await screen.findByRole("button", { name: "Comments" });
     await userEvent.click(toggle);
     await userEvent.click(await screen.findByRole("button", { name: "Add reaction" }));
     await screen.findByRole("dialog", { name: "Reactions" });
@@ -1021,7 +1064,7 @@ describe("comments panel", () => {
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
     const sent = stubPostMessage(frame);
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
 
     await userEvent.click(await screen.findByText("the highlighted bit"));
 
@@ -1097,7 +1140,7 @@ describe("comment guide", () => {
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
     const sent = stubPostMessage(frame);
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await screen.findByText("near the top");
 
     await sendFromFrame(frame, layout);
@@ -1126,12 +1169,12 @@ describe("comment guide", () => {
     stubFetch(twoComments);
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
-    await screen.findByRole("button", { name: "Versions & comments" });
+    await screen.findByRole("button", { name: "Comments" });
 
     await sendFromFrame(frame, layout);
     expect(screen.queryByRole("navigation", { name: "Comments in the artifact" })).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(screen.getByRole("button", { name: "Comments" }));
     await screen.findByText("near the top");
     await sendFromFrame(frame, { ...layout, top: 0, height: 1 });
     expect(screen.queryByRole("navigation", { name: "Comments in the artifact" })).toBeNull();
@@ -1203,9 +1246,9 @@ describe("links to a comment", () => {
     const sent = stubPostMessage(frame);
     await screen.findByText("the highlighted bit");
 
-    expect(
-      screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Comments" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(document.getElementById("comment-comment-1")?.className).toContain("focused");
     expect(shown).toBe(1);
     expect(sent).not.toContainEqual(REVEAL);
@@ -1221,9 +1264,9 @@ describe("links to a comment", () => {
     // Nor does a later change to the comments reopen what the reader closed.
     await userEvent.click(screen.getByRole("button", { name: "Close comments" }));
     await announce({ type: "comment.changed", artifactId: "artifact-1" });
-    expect(
-      screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-pressed"),
-    ).toBe("false");
+    expect(screen.getByRole("button", { name: "Comments" }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
     expect(sent).not.toContainEqual(REVEAL);
     expect(shown).toBe(1);
   });
@@ -1525,7 +1568,7 @@ describe("selection overlay", () => {
     stubFetch(answer);
     renderFull();
     const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
 
     await sendFromFrame(frame, {
       type: "selection",
@@ -1546,12 +1589,13 @@ describe("live updates", () => {
       return base.endsWith("/artifact-1") ? { body: { artifact: current } } : answer(path);
     });
     renderFull();
-    expect(await screen.findByRole("button", { name: "Mark solved" })).toBeDefined();
+    expect((await openMore()).getByRole("button", { name: "Mark solved" })).toBeDefined();
+    await userEvent.keyboard("{Escape}");
 
     current = artifact({ status: "solved" });
     await announce({ type: "artifact.changed", id: "artifact-1" });
 
-    expect(await screen.findByRole("button", { name: "Reopen" })).toBeDefined();
+    expect((await openMore()).getByRole("button", { name: "Reopen" })).toBeDefined();
     expect(screen.getByText("solved")).toBeDefined();
   });
 
@@ -1644,14 +1688,14 @@ describe("change notices", () => {
   }
 
   async function postComment(body: string) {
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await userEvent.type(screen.getByLabelText("Add a comment"), body);
     await userEvent.click(screen.getByRole("button", { name: "Comment" }));
   }
 
   async function renderWithVersions() {
     renderFull();
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await screen.findByRole("button", { name: "Version 1, current" });
   }
 
@@ -1956,9 +2000,9 @@ describe("change notices", () => {
     await announce({ type: "comment.changed", artifactId: "artifact-1" });
     await userEvent.click(await screen.findByRole("button", { name: "B Person commented" }));
 
-    expect(
-      screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Comments" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(document.getElementById("comment-comment-2")?.className).toContain("focused");
     expect(sent).toContainEqual({ portego: 1, type: "reveal", id: "comment-2" });
   });
@@ -2028,9 +2072,9 @@ describe("versions", () => {
 
     const older = await screen.findByRole("button", { name: "Version 1" });
     expect(older.getAttribute("aria-pressed")).toBe("true");
-    expect(
-      screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Comments" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(shown).toBe(1);
 
     // The app drops the link; following it again later opens the panel again.
@@ -2038,9 +2082,9 @@ describe("versions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close comments" }));
     rerender(<ArtifactFull {...fullProps({ versionId: "v1", onLinkShown })} />);
 
-    expect(
-      screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Comments" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(shown).toBe(2);
   });
 
@@ -2048,7 +2092,7 @@ describe("versions", () => {
     stubTwoVersions();
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
 
     const rows = await screen.findAllByRole("button", { name: /^Version \d/ });
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
@@ -2078,7 +2122,7 @@ describe("versions", () => {
   test("the version in the header opens the panel on the versions, and keeps it open", async () => {
     stubTwoVersions();
     renderFull();
-    const toggle = await screen.findByRole("button", { name: "Versions & comments" });
+    const toggle = await screen.findByRole("button", { name: "Comments" });
     const pill = await screen.findByRole("button", { name: /^Show versions/ });
 
     await userEvent.click(pill);
@@ -2101,17 +2145,20 @@ describe("versions", () => {
     });
     renderFull();
     await screen.findByTitle("Preview of Sales chart");
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     requested.length = 0;
 
     await userEvent.click(await screen.findByRole("button", { name: "Version 1" }));
 
     await waitFor(() => expect(requested.some((path) => path.includes("version=v1"))).toBe(true));
-    const link = screen.getByRole("link", { name: "Download source" }) as HTMLAnchorElement;
+    const link = (await openMore()).getByRole("link", {
+      name: "Download source",
+    }) as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("/api/artifacts/artifact-1/source?version=v1");
+    await userEvent.keyboard("{Escape}");
 
     requested.length = 0;
-    await userEvent.click(screen.getByRole("button", { name: "View markdown" }));
+    await userEvent.click((await openMore()).getByRole("button", { name: "View markdown" }));
 
     await waitFor(() =>
       expect(requested.some((path) => path.includes("/markdown?version=v1"))).toBe(true),
@@ -2208,7 +2255,7 @@ describe("versions", () => {
     stubFetch(answer);
     renderFull();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
 
     const rows = await screen.findAllByRole("button", { name: /^Version \d/ });
     expect(rows).toHaveLength(1);
@@ -2226,10 +2273,12 @@ describe("versions", () => {
       return answer(path);
     });
     renderFull();
-    await userEvent.click(await screen.findByRole("button", { name: "Versions & comments" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await screen.findByRole("button", { name: "Version 1, current" });
-    // With one version there is no other to tell it apart from.
-    expect(screen.queryByRole("button", { name: /^Show versions/ })).toBeNull();
+    // The pill is the way to the versions, so it shows with one version too.
+    expect(
+      screen.getByRole("button", { name: "Show versions, viewing version 1" }).textContent,
+    ).toBe("v1");
 
     listed = [version({ id: "v2", number: 2 }), version({ id: "v1", number: 1 })];
     currentVersionId = "v2";
@@ -2271,7 +2320,7 @@ describe("comment count", () => {
   }
 
   function badge(): string | null {
-    const button = screen.getByRole("button", { name: "Versions & comments" });
+    const button = screen.getByRole("button", { name: "Comments" });
     return button.querySelector(".count-badge")?.textContent ?? null;
   }
 
@@ -2288,9 +2337,9 @@ describe("comment count", () => {
     renderFull();
 
     await waitFor(() => expect(badge()).toBe("3"));
-    expect(
-      screen.getByRole("button", { name: "Versions & comments" }).getAttribute("aria-description"),
-    ).toBe("3 open comments, 3 unread");
+    expect(screen.getByRole("button", { name: "Comments" }).getAttribute("aria-description")).toBe(
+      "3 open comments, 3 unread",
+    );
   });
 
   test("caps the number at 99+", async () => {
@@ -2432,7 +2481,7 @@ describe("comment count", () => {
     }
 
     function commentsButton() {
-      return screen.getByRole("button", { name: "Versions & comments" });
+      return screen.getByRole("button", { name: "Comments" });
     }
 
     function outlined() {

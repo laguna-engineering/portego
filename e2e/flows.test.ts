@@ -230,9 +230,11 @@ describe("the whole flow in a browser", () => {
     const page = await context.newPage();
     await page.goto(`${app.server.origin}/a/${id}`);
 
+    await page.getByRole("button", { name: "More" }).click();
+    const menu = page.getByRole("dialog", { name: "More actions" });
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("link", { name: "Download source" }).click(),
+      menu.getByRole("link", { name: "Download source" }).click(),
     ]);
 
     expect(download.suggestedFilename()).toBe("artifact.html");
@@ -249,10 +251,14 @@ describe("the whole flow in a browser", () => {
     const page = await context.newPage();
     await page.goto(`${app.server.origin}/a/${id}`);
 
-    await page.getByRole("button", { name: "Mark solved" }).click();
-    await page.getByRole("button", { name: "Reopen" }).waitFor();
+    await page.getByRole("button", { name: "More" }).click();
+    const menu = page.getByRole("dialog", { name: "More actions" });
+    await menu.getByRole("button", { name: "Mark solved" }).click();
+    await page.getByRole("button", { name: "More" }).click();
+    await menu.getByRole("button", { name: "Reopen" }).waitFor();
+    await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: "Versions & comments" }).click();
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
     await page.getByLabel("Add a comment").fill("Answered offline.");
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await page.getByText("Answered offline.").waitFor();
@@ -264,7 +270,7 @@ describe("the whole flow in a browser", () => {
     const page = await context.newPage();
     await page.goto(`${app.server.origin}/a/${id}`);
 
-    await page.getByRole("button", { name: "Versions & comments" }).click();
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
     await page.getByLabel("Add a comment").fill("Is the axis label right?");
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await page.getByText("Is the axis label right?").waitFor();
@@ -301,7 +307,7 @@ describe("the whole flow in a browser", () => {
     const context = await app.signedIn();
     const page = await context.newPage();
     await page.goto(`${app.server.origin}/a/${id}`);
-    await page.getByRole("button", { name: "Versions & comments" }).click();
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
     await page.getByRole("switch", { name: "Show solved" }).click();
     await page.locator(".comment-summary").waitFor();
 
@@ -342,7 +348,7 @@ describe("the whole flow in a browser", () => {
     const page = await context.newPage();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(`${app.server.origin}/a/${id}`);
-    const button = page.getByRole("button", { name: "Versions & comments" });
+    const button = page.getByRole("button", { name: "Comments", exact: true });
     const badge = button.locator(".count-badge");
     await badge.filter({ hasText: String(count) }).waitFor();
     expect(await badge.getAttribute("class")).toBe("count-badge");
@@ -393,11 +399,14 @@ describe("the whole flow in a browser", () => {
     const page = await context.newPage();
     await page.goto(`${app.server.origin}/a/${id}`);
 
-    await page.getByRole("button", { name: "Mark solved" }).click();
-    await page.getByRole("button", { name: "Reopen" }).waitFor();
+    await page.getByRole("button", { name: "More" }).click();
+    const menu = page.getByRole("dialog", { name: "More actions" });
+    await menu.getByRole("button", { name: "Mark solved" }).click();
+    await page.getByRole("button", { name: "More" }).click();
+    await menu.getByRole("button", { name: "Reopen" }).waitFor();
 
     await page.locator('iframe[title="Preview of Full screen question"]').waitFor();
-    await page.getByRole("button", { name: "View markdown" }).click();
+    await menu.getByRole("button", { name: "View markdown" }).click();
     await page.getByText("# A heading").waitFor();
     expect(await page.locator('iframe[title="Preview of Full screen question"]').count()).toBe(0);
 
@@ -407,15 +416,12 @@ describe("the whole flow in a browser", () => {
   });
 
   describe("full-screen masthead tooltips", () => {
+    // The header's icon-only buttons between 34rem and 64rem.
     const CONTROLS = [
       { role: "button", name: "Copy link" },
-      { role: "button", name: "Mark solved" },
-      { role: "button", name: "Archive" },
-      { role: "link", name: "Download source" },
-      { role: "button", name: "View markdown" },
-      { role: "button", name: "Tags" },
-      { role: "button", name: "Move to folder" },
-      { role: "button", name: "Versions & comments" },
+      { role: "button", name: "Watching" },
+      { role: "button", name: "More" },
+      { role: "button", name: "Search" },
     ] as const;
 
     const opacity = (element: Element) => getComputedStyle(element).opacity;
@@ -424,6 +430,7 @@ describe("the whole flow in a browser", () => {
       const id = await uploadArtifact(app, { title, html: SELF_CONTAINED_ARTIFACT });
       const context = await app.signedIn();
       const page = await context.newPage();
+      await page.setViewportSize({ width: 800, height: 800 });
       await page.goto(`${app.server.origin}/a/${id}`);
       await page.getByRole("button", { name: "Copy link" }).waitFor();
       return { context, page };
@@ -506,14 +513,16 @@ describe("the whole flow in a browser", () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`${app.server.origin}/a/${id}`);
 
-      const opener = page.getByRole("button", { name: "Move to folder" });
-      await opener.click();
+      const more = page.getByRole("button", { name: "More" });
+      const menu = page.getByRole("dialog", { name: "More actions" });
+      await more.click();
+      await menu.getByRole("button", { name: "Move to folder" }).click();
       const dialog = page.getByRole("dialog", { name: "Move to folder" });
       await dialog.getByRole("button", { name: "Reports" }).waitFor();
 
       // Below the tools and inside the window, so it covers none of the buttons.
       const panel = await dialog.boundingBox();
-      const button = await opener.boundingBox();
+      const button = await more.boundingBox();
       if (!panel || !button) throw new Error("The panel or its button has no box");
       expect(panel.y).toBeGreaterThanOrEqual(button.y + button.height);
       expect(panel.x + panel.width).toBeLessThanOrEqual(1280);
@@ -522,7 +531,8 @@ describe("the whole flow in a browser", () => {
       await page.mouse.click(200, 500);
       expect(await dialog.count()).toBe(0);
 
-      await opener.click();
+      await more.click();
+      await menu.getByRole("button", { name: "Move to folder" }).click();
       await dialog.getByRole("button", { name: "Reports" }).click();
       await dialog.waitFor({ state: "detached" });
       expect(app.server.organization.assignments([id]).get(id)?.folder?.id).toBe(folder.id);
@@ -589,7 +599,7 @@ describe("the whole flow in a browser", () => {
       await context.close();
     });
 
-    test("opens the folder panel from the phone menu at the window's width", async () => {
+    test("opens the folder panel from More at the window's width", async () => {
       const id = await uploadArtifact(app, {
         title: "Filed on a phone",
         html: SELF_CONTAINED_ARTIFACT,
@@ -599,11 +609,12 @@ describe("the whole flow in a browser", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${app.server.origin}/a/${id}`);
 
-      await page.getByRole("button", { name: "Menu" }).click();
-      await page.locator(".masthead-menu").getByRole("button", { name: "Move to folder" }).click();
+      await page.getByRole("button", { name: "More" }).click();
+      const menu = page.getByRole("dialog", { name: "More actions" });
+      await menu.getByRole("button", { name: "Move to folder" }).click();
       const dialog = page.getByRole("dialog", { name: "Move to folder" });
       await dialog.getByRole("button", { name: "No folder" }).waitFor();
-      expect(await page.locator(".masthead-menu").count()).toBe(0);
+      expect(await menu.count()).toBe(0);
 
       const panel = await dialog.boundingBox();
       if (!panel) throw new Error("The panel has no box");
@@ -617,15 +628,16 @@ describe("the whole flow in a browser", () => {
   });
 
   describe("full-screen masthead on a phone", () => {
+    // On a phone, More also holds Copy link and Watch.
     const CONTROLS = [
       { role: "button", name: "Copy link" },
+      { role: "button", name: "Watching" },
       { role: "button", name: "Mark solved" },
       { role: "button", name: "Archive" },
       { role: "link", name: "Download source" },
       { role: "button", name: "View markdown" },
       { role: "button", name: "Tags" },
       { role: "button", name: "Move to folder" },
-      { role: "button", name: "Versions & comments" },
     ] as const;
 
     async function openOnPhone(title: string) {
@@ -634,20 +646,20 @@ describe("the whole flow in a browser", () => {
       const page = await context.newPage();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${app.server.origin}/a/${id}`);
-      await page.getByRole("button", { name: "Menu" }).waitFor();
+      await page.getByRole("button", { name: "More" }).waitFor();
       return { context, page };
     }
 
-    test("hides the desktop controls and account block behind a closed toggle", async () => {
+    test("hides every secondary control behind a closed More, but keeps Profile visible", async () => {
       const { context, page } = await openOnPhone("Phone masthead closed");
 
-      const toggle = page.getByRole("button", { name: "Menu" });
+      const toggle = page.getByRole("button", { name: "More" });
       expect(await toggle.getAttribute("aria-expanded")).toBe("false");
 
       for (const { role, name } of CONTROLS) {
         expect(await page.getByRole(role, { name }).count()).toBe(0);
       }
-      expect(await page.getByRole("button", { name: /Profile/ }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: /Profile/ }).isVisible()).toBe(true);
 
       const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(scrollWidth).toBeLessThanOrEqual(390);
@@ -655,11 +667,12 @@ describe("the whole flow in a browser", () => {
       await context.close();
     });
 
-    test("shows every action as a visible, labelled row when the menu opens", async () => {
+    test("shows every action as a visible, labelled row when More opens", async () => {
       const { context, page } = await openOnPhone("Phone masthead open");
-      await page.getByRole("button", { name: "Menu" }).click();
+      const toggle = page.getByRole("button", { name: "More" });
+      await toggle.click();
 
-      const menu = page.locator(".masthead-menu");
+      const menu = page.getByRole("dialog", { name: "More actions" });
       await menu.waitFor();
 
       for (const { role, name } of CONTROLS) {
@@ -672,23 +685,23 @@ describe("the whole flow in a browser", () => {
       expect(await download.getAttribute("href")).toMatch(/\/api\/artifacts\/.+\/source$/);
       expect(await download.getAttribute("download")).not.toBeNull();
 
-      expect(await menu.getByText("person@acme.example").isVisible()).toBe(true);
-      expect(await menu.getByRole("button", { name: /Profile/ }).isVisible()).toBe(true);
-
-      const toggle = page.getByRole("button", { name: "Close menu" });
+      expect(await page.getByRole("button", { name: /Profile/ }).isVisible()).toBe(true);
       expect(await toggle.getAttribute("aria-expanded")).toBe("true");
 
       await context.close();
     });
 
-    test("closes the menu with the toggle, Escape, or the backdrop", async () => {
+    test("closes More with a second click, Escape, or the backdrop", async () => {
       const { context, page } = await openOnPhone("Phone masthead closing");
-      const toggle = page.getByRole("button", { name: "Menu" });
-      const menu = page.locator(".masthead-menu");
+      const toggle = page.getByRole("button", { name: "More" });
+      const menu = page.getByRole("dialog", { name: "More actions" });
 
       await toggle.click();
       await menu.waitFor();
-      await page.getByRole("button", { name: "Close menu" }).click();
+      // The backdrop covers the masthead, More included, so this click lands on it.
+      const box = await toggle.boundingBox();
+      if (!box) throw new Error("More has no box");
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       expect(await menu.count()).toBe(0);
 
       await toggle.click();
@@ -700,7 +713,7 @@ describe("the whole flow in a browser", () => {
       await menu.waitFor();
       // The panel covers the backdrop's upper part, so only a point low in
       // the viewport reaches the backdrop rather than a row inside the panel.
-      await page.locator(".masthead-menu-backdrop").click({ position: { x: 195, y: 800 } });
+      await page.locator(".popover-backdrop").click({ position: { x: 195, y: 800 } });
       expect(await menu.count()).toBe(0);
 
       await context.close();
@@ -710,8 +723,8 @@ describe("the whole flow in a browser", () => {
       const { context, page } = await openOnPhone("Phone masthead copy link");
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 
-      await page.getByRole("button", { name: "Menu" }).click();
-      const menu = page.locator(".masthead-menu");
+      await page.getByRole("button", { name: "More" }).click();
+      const menu = page.getByRole("dialog", { name: "More actions" });
       await menu.getByRole("button", { name: "Copy link" }).click();
 
       await menu.getByRole("button", { name: "Link copied" }).waitFor();
@@ -722,20 +735,21 @@ describe("the whole flow in a browser", () => {
 
     test("marks an artifact solved from the menu", async () => {
       const { context, page } = await openOnPhone("Phone masthead solved");
-      const menu = page.locator(".masthead-menu");
+      const toggle = page.getByRole("button", { name: "More" });
+      const menu = page.getByRole("dialog", { name: "More actions" });
 
-      await page.getByRole("button", { name: "Menu" }).click();
+      await toggle.click();
       await menu.getByRole("button", { name: "Mark solved" }).click();
       expect(await menu.count()).toBe(0);
 
-      await page.getByRole("button", { name: "Menu" }).click();
+      await toggle.click();
       await menu.getByRole("button", { name: "Reopen" }).waitFor();
       expect(await page.locator(".full-title .badge.solved").count()).toBe(1);
 
       await context.close();
     });
 
-    test("switches to markdown and opens comments from the menu", async () => {
+    test("switches to markdown from the menu and opens Comments from the bar", async () => {
       const id = await uploadArtifact(app, {
         title: "Phone masthead markdown",
         html: "<!doctype html><html><title>t</title><h1>A heading</h1><p>Some text.</p></html>",
@@ -744,18 +758,17 @@ describe("the whole flow in a browser", () => {
       const page = await context.newPage();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${app.server.origin}/a/${id}`);
-      const menu = page.locator(".masthead-menu");
+      const toggle = page.getByRole("button", { name: "More" });
+      const menu = page.getByRole("dialog", { name: "More actions" });
 
-      await page.getByRole("button", { name: "Menu" }).waitFor();
-      await page.getByRole("button", { name: "Menu" }).click();
+      await toggle.waitFor();
+      await toggle.click();
       await menu.getByRole("button", { name: "View markdown" }).click();
       await page.getByText("# A heading").waitFor();
       expect(await menu.count()).toBe(0);
 
-      await page.getByRole("button", { name: "Menu" }).click();
-      await menu.getByRole("button", { name: "Versions & comments" }).click();
+      await page.getByRole("button", { name: "Comments", exact: true }).click();
       await page.getByRole("dialog", { name: "Comments" }).waitFor();
-      expect(await menu.count()).toBe(0);
 
       await context.close();
     });
@@ -788,6 +801,78 @@ describe("the whole flow in a browser", () => {
       await page.getByRole("button", { name: "Copy link" }).waitFor();
 
       expect(await page.getByRole("button", { name: "Menu" }).count()).toBe(0);
+
+      await context.close();
+    });
+
+    test("keeps the title and every header button on one row at 1280 wide", async () => {
+      const id = await uploadArtifact(app, {
+        title: "Desktop header rows",
+        html: SELF_CONTAINED_ARTIFACT,
+      });
+      const context = await app.signedIn();
+      const page = await context.newPage();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`${app.server.origin}/a/${id}`);
+
+      const rowOf = async (locator: Locator) => {
+        const box = await locator.boundingBox();
+        if (!box) throw new Error("A header control has no box");
+        return box.y;
+      };
+
+      const title = await rowOf(page.locator(".full-title h1"));
+      for (const name of ["Comments", "Copy link", "Watching", "More"] as const) {
+        const y = await rowOf(page.getByRole("button", { name, exact: true }));
+        expect(Math.abs(y - title)).toBeLessThanOrEqual(10);
+      }
+
+      const masthead = await page.getByRole("banner").boundingBox();
+      if (!masthead) throw new Error("The masthead has no box");
+      expect(masthead.height).toBeLessThan(80);
+
+      await context.close();
+    });
+
+    test("splits the masthead and header into two rows each at 390 wide", async () => {
+      const id = await uploadArtifact(app, {
+        title: "Phone header rows",
+        html: SELF_CONTAINED_ARTIFACT,
+      });
+      const context = await app.signedIn();
+      const page = await context.newPage();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${app.server.origin}/a/${id}`);
+
+      const rowOf = async (locator: Locator) => {
+        const box = await locator.boundingBox();
+        if (!box) throw new Error("A header control has no box");
+        return box.y;
+      };
+
+      const wordmark = await rowOf(page.getByRole("button", { name: "Test App" }));
+      for (const locator of [
+        page.getByRole("button", { name: "Search", exact: true }),
+        page.getByRole("button", { name: /Notifications/ }),
+        page.getByRole("button", { name: /Profile/ }),
+      ]) {
+        expect(Math.abs((await rowOf(locator)) - wordmark)).toBeLessThanOrEqual(10);
+      }
+
+      const title = await rowOf(page.locator(".full-title h1"));
+      expect(title).toBeGreaterThan(wordmark + 10);
+      for (const name of ["Comments", "More"] as const) {
+        const y = await rowOf(page.getByRole("button", { name, exact: true }));
+        expect(Math.abs(y - title)).toBeLessThanOrEqual(10);
+      }
+
+      expect(await page.getByRole("button", { name: "Copy link" }).count()).toBe(0);
+      // The versions are in the Comments panel, so the title keeps the room.
+      expect(await page.getByRole("button", { name: /^Show versions/ }).count()).toBe(0);
+
+      await page.getByRole("button", { name: "More" }).click();
+      const menu = page.getByRole("dialog", { name: "More actions" });
+      expect(await menu.getByRole("button", { name: "Copy link" }).isVisible()).toBe(true);
 
       await context.close();
     });
@@ -931,7 +1016,7 @@ describe("the whole flow in a browser", () => {
       await context.close();
     });
 
-    test("shows the menu without Upload an artifact on the artifact detail page", async () => {
+    test("shows no phone menu but a working Profile button on the artifact detail page", async () => {
       const id = await uploadArtifact(app, {
         title: "Phone detail menu",
         html: SELF_CONTAINED_ARTIFACT,
@@ -940,14 +1025,14 @@ describe("the whole flow in a browser", () => {
       const page = await context.newPage();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${app.server.origin}/a/${id}`);
-      await page.getByRole("button", { name: "Menu" }).waitFor();
+      await page.getByRole("button", { name: "More" }).waitFor();
 
-      await page.getByRole("button", { name: "Menu" }).click();
-      const menu = page.locator(".masthead-menu");
-      await menu.waitFor();
+      expect(await page.getByRole("button", { name: "Menu" }).count()).toBe(0);
 
-      expect(await menu.getByRole("button", { name: "Upload an artifact" }).count()).toBe(0);
-      expect(await menu.getByRole("button", { name: /Profile/ }).isVisible()).toBe(true);
+      const profile = page.getByRole("button", { name: /Profile/ });
+      expect(await profile.isVisible()).toBe(true);
+      await profile.click();
+      await page.getByRole("button", { name: "Sign out" }).waitFor();
 
       await context.close();
     });
@@ -1033,7 +1118,7 @@ describe("the whole flow in a browser", () => {
     await page.reload();
     await frame.locator("p").first().waitFor();
 
-    await page.getByRole("button", { name: "Versions & comments" }).click();
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
     const guide = page.getByRole("navigation", { name: "Comments in the artifact" });
     const mark = guide.getByRole("button", { name: "Comment 1 of 1" });
     await mark.waitFor();
@@ -1284,11 +1369,17 @@ describe("changes reach a page that is already open", () => {
       await withPages(2, async ([actor, watcher]) => {
         await actor.goto(`${app.server.origin}/a/${id}`);
         await watcher.goto(`${app.server.origin}/a/${id}`);
-        await watcher.getByRole("button", { name: "Mark solved" }).waitFor();
+        await watcher.getByRole("button", { name: "More" }).click();
+        const watcherMenu = watcher.getByRole("dialog", { name: "More actions" });
+        await watcherMenu.getByRole("button", { name: "Mark solved" }).waitFor();
 
-        await actor.getByRole("button", { name: "Mark solved" }).click();
+        await actor.getByRole("button", { name: "More" }).click();
+        await actor
+          .getByRole("dialog", { name: "More actions" })
+          .getByRole("button", { name: "Mark solved" })
+          .click();
 
-        await watcher.getByRole("button", { name: "Reopen" }).waitFor();
+        await watcherMenu.getByRole("button", { name: "Reopen" }).waitFor();
         expect(await watcher.getByText("solved").count()).toBeGreaterThan(0);
       });
     },
@@ -1307,7 +1398,7 @@ describe("changes reach a page that is already open", () => {
         await actor.goto(`${app.server.origin}/a/${id}`);
         await watcher.goto(`${app.server.origin}/a/${id}`);
         for (const page of [actor, watcher]) {
-          await page.getByRole("button", { name: "Versions & comments" }).click();
+          await page.getByRole("button", { name: "Comments", exact: true }).click();
         }
         await watcher.getByText("No comments yet.").waitFor();
 
