@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createTestAuth, signIn } from "./testing.ts";
+import { createTestAuth, googleTestProvider, microsoftTestProvider, signIn } from "./testing.ts";
 
 const workspaceUser = {
   sub: "google-subject-1",
@@ -134,5 +134,60 @@ describe("returning users", () => {
     expect((await signIn(auth, workspaceUser)).status).toBe(200);
     expect((await signIn(auth, workspaceUser)).status).toBe(200);
     expect(userCount(database)).toBe(1);
+  });
+});
+
+describe("Microsoft sign-in", () => {
+  const tenant = "11111111-2222-3333-4444-555555555555";
+  const microsoftUser = {
+    sub: "microsoft-pairwise-sub",
+    oid: "microsoft-object-1",
+    tid: tenant,
+    email: "person@acme.example",
+    email_verified: false,
+  };
+
+  function accountOwners(database: { query: (sql: string) => { all: () => unknown } }) {
+    return database
+      .query('select "providerId", "userId" from account order by "providerId"')
+      .all() as { providerId: string; userId: string }[];
+  }
+
+  test("links a verified email to the user who signed in with Google, so one person keeps one account", async () => {
+    const { auth, database } = await createTestAuth({
+      providers: [googleTestProvider(), microsoftTestProvider(tenant)],
+    });
+    expect((await signIn(auth, workspaceUser)).status).toBe(200);
+    expect((await signIn(auth, microsoftUser, "microsoft")).status).toBe(200);
+
+    const owners = accountOwners(database);
+    expect(owners.map((owner) => owner.providerId)).toEqual(["google", "microsoft"]);
+    expect(owners[0]?.userId).toBe(owners[1]?.userId as string);
+    expect(userCount(database)).toBe(1);
+  });
+
+  test("refuses a token from another tenant, whose admin could set any address", async () => {
+    const { auth, database } = await createTestAuth({
+      providers: [googleTestProvider(), microsoftTestProvider(tenant)],
+    });
+    expect((await signIn(auth, workspaceUser)).status).toBe(200);
+    const res = await signIn(
+      auth,
+      { ...microsoftUser, tid: "99999999-2222-3333-4444-555555555555" },
+      "microsoft",
+    );
+    expect(res.status).not.toBe(200);
+    expect(accountOwners(database).map((owner) => owner.providerId)).toEqual(["google"]);
+  });
+
+  test("multi-tenant sign-in admits only an email whose domain the tenant has verified", async () => {
+    const { auth, database } = await createTestAuth({
+      providers: [microsoftTestProvider("organizations")],
+    });
+    expect((await signIn(auth, microsoftUser, "microsoft")).status).not.toBe(200);
+    expect(userCount(database)).toBe(0);
+
+    const res = await signIn(auth, { ...microsoftUser, xms_edov: true }, "microsoft");
+    expect(res.status).toBe(200);
   });
 });
