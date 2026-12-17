@@ -424,7 +424,7 @@ export const CARDS: Card[] = [
     source: `${STATIC} \`src/web/ArtifactFull.tsx\`.`,
     usage: [
       "The bar holds Comments, Copy link, Watch and More, then a divider and Search. From 64rem, Copy link, Watch and More show their labels; below, they are icons with tooltips, and Comments keeps its label.",
-      "The version pill, with a clock icon, shows on every artifact and opens the panel at the versions.",
+      "The version pill, with a clock icon, shows on every artifact and opens the panel at the versions. A phone leaves it out.",
       "More opens a menu: Tags, Move to folder, Mark solved (or Reopen), Share, View markdown (or View preview), Download source, then Archive (or Restore) and Delete. On a phone it also holds Copy link and Watch.",
       "Share shows where public links are on. Where only private artifacts are on, the creator gets Make private or Share with everyone in its place.",
       "Comments carries the number of open threads, up to 99+.",

@@ -867,6 +867,8 @@ describe("the whole flow in a browser", () => {
       }
 
       expect(await page.getByRole("button", { name: "Copy link" }).count()).toBe(0);
+      // The versions are in the Comments panel, so the title keeps the room.
+      expect(await page.getByRole("button", { name: /^Show versions/ }).count()).toBe(0);
 
       await page.getByRole("button", { name: "More" }).click();
       const menu = page.getByRole("dialog", { name: "More actions" });
