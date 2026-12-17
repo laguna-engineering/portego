@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App.tsx";
 import { artifact, restoreFetch, stubFetch, stubFetchWith } from "./testing.ts";
@@ -382,7 +382,12 @@ describe("trash", () => {
     });
     render(<App />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog", { name: "More actions" })).getByRole("button", {
+        name: "Delete",
+      }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Delete artifact" }));
 
     expect(await screen.findByText(`${filed.title} moved to the trash.`)).toBeDefined();

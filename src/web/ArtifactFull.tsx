@@ -45,6 +45,7 @@ import {
   FolderIcon,
   LinkIcon,
   LockIcon,
+  MoreIcon,
   PreviewIcon,
   ReopenIcon,
   RestoreIcon,
@@ -54,6 +55,7 @@ import {
   TextIcon,
   TrashIcon,
   UnlockIcon,
+  VersionsIcon,
 } from "./Icons.tsx";
 import { Masthead } from "./Masthead.tsx";
 import { MemberLink } from "./Member.tsx";
@@ -118,14 +120,14 @@ type HeaderAction = {
   /** The id of the element this button opens and closes. */
   controls?: string;
   keepsMenuOpen?: boolean;
-  /** Puts a dot on the header button, e.g. when the artifact has tags. */
+  /** Puts a dot on the button or menu row, e.g. when the artifact has tags. */
   dot?: boolean;
   /**
    * Puts a number on the header button, with what it counts for screen
    * readers. A read count shows as an outline.
    */
   count?: { value: number; description: string; read?: boolean };
-  /** Colours the header button, e.g. while the reader watches the artifact. */
+  /** Colours the button or menu row, e.g. while the reader watches the artifact. */
   active?: boolean;
 };
 
@@ -248,7 +250,15 @@ function sharingActions({
   ];
 }
 
-function headerActions(inputs: ActionInputs): HeaderAction[] {
+/**
+ * The header's actions. `primary` have buttons of their own, except on a
+ * phone, where they move into the More menu with `more` and `end`.
+ */
+function headerActions(inputs: ActionInputs): {
+  primary: HeaderAction[];
+  more: HeaderAction[];
+  end: HeaderAction[];
+} {
   const {
     artifact,
     copied,
@@ -265,7 +275,7 @@ function headerActions(inputs: ActionInputs): HeaderAction[] {
   } = inputs;
   const solved = artifact.status === "solved";
   const text = view === "text";
-  return [
+  const primary: HeaderAction[] = [
     {
       id: "copy",
       label: copied ? "Link copied" : "Copy link",
@@ -273,6 +283,22 @@ function headerActions(inputs: ActionInputs): HeaderAction[] {
       onSelect: () => void onCopyLink(),
       keepsMenuOpen: true,
     },
+    popoverAction("watch", organizing, setOrganizing, {
+      label: watchLabel(watching),
+      icon: <EyeIcon />,
+      active: watching !== "none",
+    }),
+  ];
+  const more: HeaderAction[] = [
+    popoverAction("tags", organizing, setOrganizing, {
+      label: "Tags",
+      icon: <TagIcon />,
+      dot: artifact.tags.length > 0,
+    }),
+    popoverAction("folder", organizing, setOrganizing, {
+      label: "Move to folder",
+      icon: <FolderIcon />,
+    }),
     {
       id: "status",
       label: solved ? "Reopen" : "Mark solved",
@@ -281,6 +307,25 @@ function headerActions(inputs: ActionInputs): HeaderAction[] {
       onSelect: () =>
         void onChange(() => setArtifactStatus(artifact.id, solved ? "open" : "solved")),
     },
+    ...sharingActions(inputs),
+    {
+      id: "view",
+      label: text ? "View preview" : "View markdown",
+      icon: text ? <PreviewIcon /> : <TextIcon />,
+      pressed: text,
+      onSelect: () => onView(text ? "preview" : "text"),
+    },
+    {
+      id: "download",
+      label: "Download source",
+      icon: <DownloadIcon />,
+      download: {
+        href: sourceUrl(artifact.id, viewedVersionId),
+        filename: viewedVersion?.originalFilename ?? artifact.originalFilename,
+      },
+    },
+  ];
+  const end: HeaderAction[] = [
     {
       id: "archive",
       label: artifact.archivedAt ? "Restore" : "Archive",
@@ -295,38 +340,8 @@ function headerActions(inputs: ActionInputs): HeaderAction[] {
       disabled: changing,
       onSelect: inputs.onDelete,
     },
-    ...sharingActions(inputs),
-    {
-      id: "download",
-      label: "Download source",
-      icon: <DownloadIcon />,
-      download: {
-        href: sourceUrl(artifact.id, viewedVersionId),
-        filename: viewedVersion?.originalFilename ?? artifact.originalFilename,
-      },
-    },
-    {
-      id: "view",
-      label: text ? "View preview" : "View markdown",
-      icon: text ? <PreviewIcon /> : <TextIcon />,
-      pressed: text,
-      onSelect: () => onView(text ? "preview" : "text"),
-    },
-    popoverAction("tags", organizing, setOrganizing, {
-      label: "Tags",
-      icon: <TagIcon />,
-      dot: artifact.tags.length > 0,
-    }),
-    popoverAction("folder", organizing, setOrganizing, {
-      label: "Move to folder",
-      icon: <FolderIcon />,
-    }),
-    popoverAction("watch", organizing, setOrganizing, {
-      label: watchLabel(watching),
-      icon: <EyeIcon />,
-      active: watching !== "none",
-    }),
   ];
+  return { primary, more, end };
 }
 
 function commentCount(open: number, unread: number): HeaderAction["count"] {
@@ -397,13 +412,11 @@ function handleBridgeMessage(message: BridgeMessage, handlers: BridgeHandlers) {
 function ArtifactTitle({
   artifact,
   viewedVersion,
-  versionCount,
   onOpenFolder,
   onShowVersions,
 }: {
   artifact: Artifact;
   viewedVersion: ArtifactVersion | null;
-  versionCount: number;
   onOpenFolder: (folderId: string) => void;
   onShowVersions: () => void;
 }) {
@@ -430,7 +443,7 @@ function ArtifactTitle({
           {artifact.visibility === "private" ? <span className="badge">private</span> : null}
           {artifact.publicLink ? <span className="badge">public link</span> : null}
         </h1>
-        {viewedVersion && versionCount > 1 ? (
+        {viewedVersion ? (
           <button
             type="button"
             className="version-pill"
@@ -439,7 +452,7 @@ function ArtifactTitle({
             title="Show versions"
             onClick={onShowVersions}
           >
-            v{viewedVersion.number}
+            <VersionsIcon />v{viewedVersion.number}
           </button>
         ) : null}
       </div>
@@ -663,16 +676,75 @@ function SelectionOverlay({
   );
 }
 
-function headerMenu(actions: HeaderAction[]) {
-  return (close: () => void) =>
-    actions.map((action) => (
-      <HeaderControl
-        key={action.id}
-        action={action}
-        className="menu-row"
-        onDone={action.keepsMenuOpen ? undefined : close}
+/** The header's less used actions, in groups, under its More button. */
+function MoreMenu({
+  groups,
+  onClose,
+}: {
+  groups: { id: string; actions: HeaderAction[]; phoneOnly?: boolean }[];
+  onClose: () => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+
+  useEffect(() => {
+    close.current = onClose;
+  });
+
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const rows = [...(panel.current?.querySelectorAll<HTMLElement>(".menu-row") ?? [])];
+    // The phone-only rows are hidden on a wider screen.
+    (rows.find((row) => row.getClientRects().length > 0) ?? rows[0])?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
+
+  return (
+    <>
+      {/* Clicks on the artifact's frame never reach this document, so an element has to catch them. */}
+      <button
+        type="button"
+        className="popover-backdrop"
+        aria-hidden="true"
+        tabIndex={-1}
+        onClick={onClose}
       />
-    ));
+      <div ref={panel} className="popover more-menu" role="dialog" aria-label="More actions">
+        {groups.map(({ id, actions, phoneOnly }) =>
+          actions.length > 0 ? (
+            <div key={id} className={phoneOnly ? "menu-group phone-only" : "menu-group"}>
+              {actions.map((action) => (
+                <HeaderControl
+                  key={action.id}
+                  // Closes first: an action that opens another popover replaces this one.
+                  action={
+                    action.keepsMenuOpen || !action.onSelect
+                      ? action
+                      : {
+                          ...action,
+                          onSelect: () => {
+                            onClose();
+                            action.onSelect?.();
+                          },
+                        }
+                  }
+                  className="menu-row"
+                  onDone={action.download ? onClose : undefined}
+                />
+              ))}
+            </div>
+          ) : null,
+        )}
+      </div>
+    </>
+  );
 }
 
 function noticeFor(notice: Notice | null, onOpen: (commentId: string | undefined) => void) {
@@ -918,7 +990,7 @@ export function ArtifactFull({
         },
         onDelete: () => setDeleting(true),
       })
-    : [];
+    : { primary: [], more: [], end: [] };
 
   const closeOrganizing = useCallback(() => setOrganizing(null), []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
@@ -928,7 +1000,7 @@ export function ArtifactFull({
 
   const commentsAction: HeaderAction = {
     id: "comments",
-    label: "Versions & comments",
+    label: "Comments",
     icon: <CommentIcon />,
     pressed: panelOpen,
     expanded: panelOpen,
@@ -940,6 +1012,11 @@ export function ArtifactFull({
   const searchAction = popoverAction("search", organizing, setOrganizing, {
     label: "Search",
     icon: <SearchIcon />,
+  });
+
+  const moreAction = popoverAction("more", organizing, setOrganizing, {
+    label: "More",
+    icon: <MoreIcon />,
   });
 
   function openNotice(noticeCommentId: string | undefined) {
@@ -960,18 +1037,35 @@ export function ArtifactFull({
       <ArtifactTitle
         artifact={artifact}
         viewedVersion={viewedVersion}
-        versionCount={versions.length}
         onOpenFolder={onOpenFolder}
         onShowVersions={showVersions}
       />
       <div className="full-actions">
-        {actions.map((action) => (
-          <HeaderControl key={action.id} action={action} className="icon-button icon-only" />
+        <HeaderControl action={commentsAction} className="icon-button full-comments" />
+        {actions.primary.map((action) => (
+          <HeaderControl
+            key={action.id}
+            action={action}
+            className="icon-button icon-only labelled-wide full-primary"
+          />
         ))}
+        <HeaderControl
+          action={moreAction}
+          className="icon-button icon-only labelled-wide full-more"
+        />
         <span className="full-actions-divider" aria-hidden="true" />
-        <HeaderControl action={commentsAction} className="icon-button icon-only" />
-        <HeaderControl action={searchAction} className="icon-button icon-only" />
+        <HeaderControl action={searchAction} className="icon-button icon-only full-search" />
       </div>
+      {organizing === "more" ? (
+        <MoreMenu
+          groups={[
+            { id: "primary", actions: actions.primary, phoneOnly: true },
+            { id: "more", actions: actions.more },
+            { id: "end", actions: actions.end },
+          ]}
+          onClose={closeOrganizing}
+        />
+      ) : null}
       <OrganizePopover
         organizing={organizing}
         artifact={artifact}
@@ -1021,7 +1115,7 @@ export function ArtifactFull({
         onProfile={onProfile}
         onOpenArtifact={onOpenArtifact}
         onOpenTrash={onOpenTrash}
-        menu={artifact ? headerMenu([...actions, commentsAction, searchAction]) : undefined}
+        phoneMenu={false}
         notice={noticeFor(notice, openNotice)}
         alert={
           newVersion
