@@ -103,9 +103,11 @@ export type Folder = {
   name: string;
   parentId: string | null;
   artifactCount: number;
-  /** Of `artifactCount`, what the gallery lists with the filters the folders were fetched with. */
-  listedArtifactCount?: number;
+  /** Of `artifactCount`, the open and the solved ones the gallery lists with the archived filter the folders were fetched with. */
+  listedByStatus?: StatusCounts;
 };
+
+export type StatusCounts = { open: number; solved: number };
 
 export type Tag = { id: string; name: string; artifactCount: number };
 
@@ -271,21 +273,24 @@ export function searchArtifacts(options: {
   return request<SearchResults>(`/api/artifacts/search?${search}`);
 }
 
-export type FolderTree = { folders: Folder[]; rootArtifactCount: number };
+export type FolderTree = {
+  folders: Folder[];
+  rootArtifactCount: number;
+  /** Like `Folder.listedByStatus`, for the artifacts filed in no folder. */
+  rootListedByStatus?: StatusCounts;
+};
 
 export function fetchFolderTree(): Promise<FolderTree> {
   return request<FolderTree>("/api/folders");
 }
 
-/** With `listed`, each folder also counts what the gallery lists with those filters. */
-export function fetchFolders(listed?: {
-  status: "open" | "solved" | null;
-  archived: boolean;
-}): Promise<Folder[]> {
-  if (!listed) return fetchFolderTree().then((tree) => tree.folders);
-  const search = new URLSearchParams({ archived: String(listed.archived) });
-  if (listed.status) search.set("status", listed.status);
-  return request<FolderTree>(`/api/folders?${search}`).then((tree) => tree.folders);
+export function fetchFolders(): Promise<Folder[]> {
+  return fetchFolderTree().then((tree) => tree.folders);
+}
+
+/** The tree with `listedByStatus` counts, for a gallery with or without archived artifacts. */
+export function fetchListedFolderTree(archived: boolean): Promise<FolderTree> {
+  return request<FolderTree>(`/api/folders?archived=${archived}`);
 }
 
 export function fetchTags(): Promise<Tag[]> {

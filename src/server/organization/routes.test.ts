@@ -156,17 +156,23 @@ describe("tags and artifact organization", () => {
       name: "Other",
     });
     const folder = await createFolder("Research");
+    const empty = await createFolder("Empty");
     const send = (who: string, method: string, path: string, body?: unknown) =>
       server.app.request(path, {
         method,
         headers: { ...jsonHeaders, cookie: who },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    const file = async (who: string, title: string, fields: Record<string, string> = {}) => {
+    const file = async (
+      who: string,
+      title: string,
+      fields: Record<string, string> = {},
+      folderId: string | null = folder,
+    ) => {
       const form = new FormData();
       form.set("file", htmlFile("<p>x</p>"));
       form.set("title", title);
-      form.set("folderId", folder);
+      if (folderId) form.set("folderId", folderId);
       for (const [name, value] of Object.entries(fields)) form.set(name, value);
       const response = await server.app.request("/api/artifacts", {
         method: "POST",
@@ -181,6 +187,20 @@ describe("tags and artifact organization", () => {
     const archived = await file(cookie, "Archived");
     const trashed = await file(cookie, "Trashed");
     await file(other, "Their diary", { visibility: "private" });
+    await file(cookie, "Unfiled open", {}, null);
+    const unfiledSolved = await file(cookie, "Unfiled solved", {}, null);
+    await file(other, "Their unfiled diary", { visibility: "private" }, null);
+    expect(
+      (await send(cookie, "PATCH", `/api/artifacts/${unfiledSolved}/status`, { status: "solved" }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await send(cookie, "PATCH", `/api/artifacts/${unfiledSolved}/archived`, {
+          archived: true,
+        })
+      ).status,
+    ).toBe(200);
     expect(
       (await send(cookie, "PATCH", `/api/artifacts/${solved}/status`, { status: "solved" })).status,
     ).toBe(200);
@@ -194,9 +214,24 @@ describe("tags and artifact organization", () => {
       const response = await server.app.request(`/api/folders${query}`, { headers: { cookie } });
       expect(response.status, query).toBe(200);
       const body = (await response.json()) as {
-        folders: { artifactCount: number; listedArtifactCount?: number }[];
+        folders: {
+          id: string;
+          artifactCount: number;
+          listedArtifactCount?: number;
+          listedByStatus?: { open: number; solved: number };
+        }[];
+        rootListedByStatus?: { open: number; solved: number };
       };
-      const listed = body.folders[0];
+      const listed = body.folders.find((each) => each.id === folder);
+      const emptyFolder = body.folders.find((each) => each.id === empty);
+      // A folder with nothing to list counts 0 whatever the filters.
+      if (query !== "") {
+        expect(emptyFolder, query).toMatchObject({
+          artifactCount: 0,
+          listedArtifactCount: 0,
+          listedByStatus: { open: 0, solved: 0 },
+        });
+      }
       const list = await server.app.request(`/api/artifacts?folderId=${folder}&${query.slice(1)}`, {
         headers: { cookie },
       });
@@ -205,21 +240,56 @@ describe("tags and artifact organization", () => {
         total: listed?.artifactCount,
         listed: listed?.listedArtifactCount,
         items: items.length,
+        byStatus: listed?.listedByStatus,
+        root: body.rootListedByStatus,
       };
     };
 
     // Without filters the count stays the total, as the sidebar shows it.
-    expect(await counts("")).toMatchObject({ total: 3, listed: undefined });
-    // Each count equals what the gallery then lists in the folder.
-    expect(await counts("?archived=false")).toEqual({ total: 3, listed: 2, items: 2 });
-    expect(await counts("?archived=true")).toEqual({ total: 3, listed: 3, items: 3 });
-    expect(await counts("?status=open&archived=false")).toEqual({ total: 3, listed: 1, items: 1 });
+    expect(await counts("")).toMatchObject({ total: 3, listed: undefined, byStatus: undefined });
+    // Each count equals what the gallery then lists in the folder. The status
+    // counts let the gallery label its status chips whichever one is selected,
+    // so they follow the archived filter only. Other people's private
+    // artifacts stay out of them.
+    const withoutArchived = { open: 1, solved: 1 };
+    const withArchived = { open: 2, solved: 1 };
+    const rootWithoutArchived = { open: 1, solved: 0 };
+    const rootWithArchived = { open: 1, solved: 1 };
+    expect(await counts("?archived=false")).toEqual({
+      total: 3,
+      listed: 2,
+      items: 2,
+      byStatus: withoutArchived,
+      root: rootWithoutArchived,
+    });
+    expect(await counts("?archived=true")).toEqual({
+      total: 3,
+      listed: 3,
+      items: 3,
+      byStatus: withArchived,
+      root: rootWithArchived,
+    });
+    expect(await counts("?status=open&archived=false")).toEqual({
+      total: 3,
+      listed: 1,
+      items: 1,
+      byStatus: withoutArchived,
+      root: rootWithoutArchived,
+    });
     expect(await counts("?status=solved&archived=false")).toEqual({
       total: 3,
       listed: 1,
       items: 1,
+      byStatus: withoutArchived,
+      root: rootWithoutArchived,
     });
-    expect(await counts("?status=open&archived=true")).toEqual({ total: 3, listed: 2, items: 2 });
+    expect(await counts("?status=open&archived=true")).toEqual({
+      total: 3,
+      listed: 2,
+      items: 2,
+      byStatus: withArchived,
+      root: rootWithArchived,
+    });
 
     for (const query of ["?status=closed", "?archived=yes"]) {
       const response = await server.app.request(`/api/folders${query}`, { headers: { cookie } });

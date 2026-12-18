@@ -864,6 +864,12 @@ label {
   font-weight: 600;
 }
 
+.chip-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
 .sort {
   display: flex;
   align-items: center;
