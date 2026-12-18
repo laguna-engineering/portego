@@ -2,14 +2,15 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   type Folder,
+  type FolderDeletion,
   fetchSubscription,
   type Subscription,
   type SubscriptionLevel,
   type SubscriptionTarget,
   setSubscription,
 } from "./api.ts";
-import { RenameFolderDialog } from "./FolderDialogs.tsx";
-import { EditIcon, EyeIcon, TickIcon } from "./Icons.tsx";
+import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
+import { EditIcon, EyeIcon, FolderPlusIcon, TickIcon, TrashIcon } from "./Icons.tsx";
 import { openInPlace } from "./Subfolders.tsx";
 
 export const WATCH_LEVELS: { level: SubscriptionLevel; name: string; description?: string }[] = [
@@ -187,27 +188,30 @@ function coverage(folder: Folder, folders: Folder[]): string {
   return `Covers ${plural(artifacts, "artifact")} in ${where}, and anything added later.`;
 }
 
-/** The selected folder's name, with its parents, and the controls to rename and watch it. */
+/** The selected folder's name, with its parents, and the controls to change and watch it. */
 export function FolderWatch({
   folderId,
   folders,
-  onRenamed,
+  onChanged,
+  onDeleted,
   folderHref,
   onOpenFolder,
 }: {
   folderId: string;
   /** Every folder the reader can see, or null while they load. */
   folders: Folder[] | null;
-  onRenamed: () => void;
+  /** After a rename, or a new folder inside this one. */
+  onChanged: () => void;
+  onDeleted: (folder: Folder, deletion: FolderDeletion) => void;
   folderHref: (folderId: string) => string;
   onOpenFolder: (folderId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [dialog, setDialog] = useState<"rename" | "new" | "delete" | null>(null);
   const { subscription, choose } = useSubscription({ kind: "folders", id: folderId });
   const level = effectiveLevel(subscription);
 
-  const stopRenaming = useCallback(() => setRenaming(false), []);
+  const closeDialog = useCallback(() => setDialog(null), []);
 
   const byId = new Map((folders ?? []).map((folder) => [folder.id, folder]));
   const folder = byId.get(folderId);
@@ -244,9 +248,17 @@ export function FolderWatch({
         ) : null}
         {folder.name}
       </h2>
-      <button type="button" className="icon-button icon-only" onClick={() => setRenaming(true)}>
+      <button type="button" className="icon-button icon-only" onClick={() => setDialog("rename")}>
         <EditIcon />
         <span>Rename folder</span>
+      </button>
+      <button type="button" className="icon-button icon-only" onClick={() => setDialog("new")}>
+        <FolderPlusIcon />
+        <span>New folder</span>
+      </button>
+      <button type="button" className="icon-button icon-only" onClick={() => setDialog("delete")}>
+        <TrashIcon />
+        <span>Delete folder</span>
       </button>
       <div className="folder-watch-control">
         <button
@@ -269,12 +281,20 @@ export function FolderWatch({
           />
         ) : null}
       </div>
-      {renaming ? (
+      {dialog === "rename" ? (
         <RenameFolderDialog
           folder={folder}
           parent={folder.parentId ? (byId.get(folder.parentId) ?? null) : null}
-          onRenamed={onRenamed}
-          onClose={stopRenaming}
+          onRenamed={onChanged}
+          onClose={closeDialog}
+        />
+      ) : dialog === "new" ? (
+        <NewFolderDialog parent={folder} onCreated={onChanged} onClose={closeDialog} />
+      ) : dialog === "delete" ? (
+        <DeleteFolderDialog
+          folder={folder}
+          onDeleted={(deletion) => onDeleted(folder, deletion)}
+          onClose={closeDialog}
         />
       ) : null}
     </div>

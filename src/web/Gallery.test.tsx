@@ -1142,6 +1142,100 @@ describe("watching a folder", () => {
     );
   });
 
+  test("creates a folder inside the open folder from its header", async () => {
+    let folders = FOLDERS;
+    const created: unknown[] = [];
+    stubFetch((path, init) => {
+      if (path === "/api/folders" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        created.push(body);
+        const folder = { id: "q4", ...body, artifactCount: 0 };
+        folders = [...folders, folder];
+        return { body: { folder } };
+      }
+      if (path.startsWith("/api/folders")) return { body: { folders, rootArtifactCount: 0 } };
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items: [], nextCursor: null } };
+    });
+    renderGallery({ folderId: "pricing" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "New folder" }));
+    const dialog = screen.getByRole("dialog", { name: "New folder in Pricing" });
+    await userEvent.type(within(dialog).getByLabelText("Folder name"), "Q4{Enter}");
+
+    expect(created).toEqual([{ name: "Q4", parentId: "pricing" }]);
+    expect(await screen.findByRole("link", { name: /Q4/ })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "New folder in Pricing" })).toBeNull();
+  });
+
+  test("deletes the open folder from its header after asking, then opens its parent and offers undo", async () => {
+    const requests: string[] = [];
+    const counted: string[] = [];
+    const filters: Partial<GalleryFilters>[] = [];
+    const undos: Undo[] = [];
+    stubFetch((path, init) => {
+      if (init?.method === "DELETE" || init?.method === "POST") {
+        requests.push(`${init.method} ${path}`);
+        return { body: {} };
+      }
+      if (path.endsWith("/deletion")) counted.push(path);
+      if (path === "/api/folders/pricing/deletion") {
+        return { body: { folderCount: 1, artifactCount: 5, othersArtifactCount: 0 } };
+      }
+      if (path.startsWith("/api/folders")) {
+        return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+      }
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items: [], nextCursor: null } };
+    });
+    const { rerender } = renderGallery({
+      folderId: "pricing",
+      onFilter: (next) => filters.push(next),
+      onDeleted: (undo) => undos.push(undo),
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete folder" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Pricing" });
+    await within(dialog).findByText("1 subfolder");
+    expect(requests).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete folder" }));
+
+    expect(requests).toEqual(["DELETE /api/folders/pricing"]);
+    expect(filters).toEqual([{ folderId: "research" }]);
+    // The header stays mounted for the parent, so the delete dialog must not reopen for it.
+    rerender(
+      <Gallery
+        filters={{
+          query: "",
+          status: null,
+          archived: false,
+          sort: "updated-desc",
+          folderId: "research",
+          tagIds: [],
+        }}
+        onFilter={() => {}}
+        onOpen={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    expect(await screen.findByRole("heading", { name: "Research" })).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(counted).toEqual(["/api/folders/pricing/deletion"]);
+    expect(undos.map((undo) => undo.message)).toEqual([
+      "Pricing and 5 artifacts moved to the trash.",
+    ]);
+    await undos[0]?.undo();
+    expect(requests).toEqual([
+      "DELETE /api/folders/pricing",
+      "POST /api/trash/folders/pricing/restore",
+    ]);
+  });
+
   test("shows no folder control for all artifacts or the root", async () => {
     stubFetch(() => ({ body: { items: [], nextCursor: null } }));
     const { rerender } = renderGallery();

@@ -10,7 +10,7 @@ import {
   setArtifactOrganization,
   setArtifactStatus,
 } from "./api.ts";
-import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
+import { DeleteArtifactsDialog, folderDeletedUndo } from "./FolderDialogs.tsx";
 import { subfolders } from "./folders.ts";
 import { CheckIcon, CloseIcon, FolderIcon, ReopenIcon, TagIcon, TrashIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
@@ -401,7 +401,12 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
           <FolderWatch
             folderId={watchedFolderId}
             folders={folders}
-            onRenamed={loadFolders}
+            onChanged={loadFolders}
+            onDeleted={(deleted, deletion) => {
+              onFilter({ folderId: deleted.parentId ?? ROOT_FOLDER_ID });
+              loadFolders();
+              onDeleted?.(folderDeletedUndo(deleted, deletion));
+            }}
             folderHref={folderHref}
             onOpenFolder={openFolder}
           />

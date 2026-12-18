@@ -15,12 +15,16 @@ import {
   type FolderDeletion,
   fetchFolderTree,
   fetchTags,
-  restoreFolder,
   setArtifactOrganization,
   setFolderParent,
   type Tag,
 } from "./api.ts";
-import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
+import {
+  DeleteFolderDialog,
+  folderDeletedUndo,
+  NewFolderDialog,
+  RenameFolderDialog,
+} from "./FolderDialogs.tsx";
 import { type FolderRow, folderAncestors, visibleFolderRows } from "./folders.ts";
 import {
   ChevronLeftIcon,
@@ -765,13 +769,7 @@ export function Library({
             )
               onFilter({ folderId: parentId });
             void refresh(true);
-            onDeleted?.({
-              message:
-                deletion.artifactCount > 0
-                  ? `${deleted.name} and ${deletion.artifactCount} ${deletion.artifactCount === 1 ? "artifact" : "artifacts"} moved to the trash.`
-                  : `${deleted.name} moved to the trash.`,
-              undo: () => restoreFolder(deleted.id),
-            });
+            onDeleted?.(folderDeletedUndo(deleted, deletion));
           }}
           onClose={closeDialog}
         />
