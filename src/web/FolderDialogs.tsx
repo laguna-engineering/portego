@@ -18,8 +18,10 @@ import {
   type FolderDeletion,
   fetchFolderDeletion,
   renameFolder,
+  restoreFolder,
 } from "./api.ts";
 import { useModal } from "./modal.ts";
+import type { Undo } from "./UndoBar.tsx";
 
 function useStableClose(onClose: () => void): () => void {
   const close = useRef(onClose);
@@ -275,6 +277,16 @@ function DeleteDialog({
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+export function folderDeletedUndo(folder: Folder, deletion: FolderDeletion): Undo {
+  return {
+    message:
+      deletion.artifactCount > 0
+        ? `${folder.name} and ${plural(deletion.artifactCount, "artifact", "artifacts")} moved to the trash.`
+        : `${folder.name} moved to the trash.`,
+    undo: () => restoreFolder(folder.id),
+  };
 }
 
 /** Counts what goes to the trash with the folder, as far as the reader can see it. */
