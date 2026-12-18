@@ -961,7 +961,9 @@ describe("the whole flow in a browser", () => {
 
       const chipBoxes: { y: number; height: number }[] = [];
       for (const name of ["All", "Open", "Solved"]) {
-        const box = await page.getByRole("button", { name, exact: true }).boundingBox();
+        const box = await page
+          .getByRole("button", { name: new RegExp(`^${name}( \\d+)?$`) })
+          .boundingBox();
         if (!box) throw new Error(`The ${name} chip has no box`);
         chipBoxes.push(box);
       }
