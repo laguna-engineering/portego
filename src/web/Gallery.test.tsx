@@ -1236,6 +1236,67 @@ describe("watching a folder", () => {
     ]);
   });
 
+  describe("folder actions menu, which replaces the parent path and the buttons on a phone", () => {
+    function stubFolders() {
+      stubFetch((path) => {
+        if (path.startsWith("/api/folders")) {
+          return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+        }
+        if (path.startsWith("/api/activity/subscriptions/")) {
+          return { body: { subscription: { level: "all", reason: null, inherited: null } } };
+        }
+        return { body: { items: [], nextCursor: null } };
+      });
+    }
+
+    async function openMenu() {
+      await userEvent.click(await screen.findByRole("button", { name: "Folder actions" }));
+      return screen.getByRole("dialog", { name: "Folder actions" });
+    }
+
+    test("opens the parent folder, since the parent path is hidden on a phone", async () => {
+      stubFolders();
+      const filters: Partial<GalleryFilters>[] = [];
+      renderGallery({ folderId: "pricing", onFilter: (next) => filters.push(next) });
+
+      const menu = await openMenu();
+      expect(
+        within(menu)
+          .getAllByRole("button")
+          .map((row) => row.textContent),
+      ).toEqual(["Open parent folder", "Rename folder", "New folder", "Watching", "Delete folder"]);
+      await userEvent.click(within(menu).getByRole("button", { name: "Open parent folder" }));
+
+      expect(filters).toEqual([{ folderId: "research" }]);
+      expect(screen.queryByRole("dialog", { name: "Folder actions" })).toBeNull();
+    });
+
+    test("has no parent row for a top-level folder", async () => {
+      stubFolders();
+      renderGallery({ folderId: "research" });
+
+      const menu = await openMenu();
+      expect(within(menu).queryByRole("button", { name: "Open parent folder" })).toBeNull();
+      expect(within(menu).getByRole("button", { name: "Rename folder" })).toBeDefined();
+    });
+
+    test("opens the same dialogs and watch levels as the buttons, and gives focus back to the menu button", async () => {
+      stubFolders();
+      renderGallery({ folderId: "pricing" });
+
+      await userEvent.click(
+        within(await openMenu()).getByRole("button", { name: "Delete folder" }),
+      );
+      const dialog = screen.getByRole("dialog", { name: "Delete Pricing" });
+      expect(screen.queryByRole("dialog", { name: "Folder actions" })).toBeNull();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Folder actions" }));
+
+      await userEvent.click(within(await openMenu()).getByRole("button", { name: "Watching" }));
+      expect(screen.getByRole("dialog", { name: "Watch folder" })).toBeDefined();
+    });
+  });
+
   test("shows no folder control for all artifacts or the root", async () => {
     stubFetch(() => ({ body: { items: [], nextCursor: null } }));
     const { rerender } = renderGallery();

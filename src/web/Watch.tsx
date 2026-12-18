@@ -10,7 +10,16 @@ import {
   setSubscription,
 } from "./api.ts";
 import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
-import { EditIcon, EyeIcon, FolderPlusIcon, TickIcon, TrashIcon } from "./Icons.tsx";
+import {
+  EditIcon,
+  EyeIcon,
+  FolderPlusIcon,
+  MoreIcon,
+  ParentFolderIcon,
+  TickIcon,
+  TrashIcon,
+} from "./Icons.tsx";
+import { type HeaderAction, MoreMenu } from "./MoreMenu.tsx";
 import { openInPlace } from "./Subfolders.tsx";
 
 export const WATCH_LEVELS: { level: SubscriptionLevel; name: string; description?: string }[] = [
@@ -208,10 +217,12 @@ export function FolderWatch({
 }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "new" | "delete" | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const { subscription, choose } = useSubscription({ kind: "folders", id: folderId });
   const level = effectiveLevel(subscription);
 
   const closeDialog = useCallback(() => setDialog(null), []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   const byId = new Map((folders ?? []).map((folder) => [folder.id, folder]));
   const folder = byId.get(folderId);
@@ -224,6 +235,43 @@ export function FolderWatch({
   ) {
     parents.unshift(parent);
   }
+  const parent = parents.at(-1);
+  const watchText = watchLabel(level, "Watch folder");
+
+  const parentAction: HeaderAction[] = parent
+    ? [
+        {
+          id: "parent",
+          label: "Open parent folder",
+          icon: <ParentFolderIcon />,
+          onSelect: () => onOpenFolder(parent.id),
+        },
+      ]
+    : [];
+  const folderActions: HeaderAction[] = [
+    {
+      id: "rename",
+      label: "Rename folder",
+      icon: <EditIcon />,
+      onSelect: () => setDialog("rename"),
+    },
+    { id: "new", label: "New folder", icon: <FolderPlusIcon />, onSelect: () => setDialog("new") },
+    {
+      id: "watch",
+      label: watchText,
+      icon: <EyeIcon />,
+      active: level !== "none",
+      onSelect: () => setOpen(true),
+    },
+  ];
+  const deleteAction: HeaderAction[] = [
+    {
+      id: "delete",
+      label: "Delete folder",
+      icon: <TrashIcon />,
+      onSelect: () => setDialog("delete"),
+    },
+  ];
 
   return (
     <div className="folder-watch">
@@ -248,28 +296,49 @@ export function FolderWatch({
         ) : null}
         {folder.name}
       </h2>
-      <button type="button" className="icon-button icon-only" onClick={() => setDialog("rename")}>
+      <button
+        type="button"
+        className="icon-button icon-only folder-watch-wide"
+        onClick={() => setDialog("rename")}
+      >
         <EditIcon />
         <span>Rename folder</span>
       </button>
-      <button type="button" className="icon-button icon-only" onClick={() => setDialog("new")}>
+      <button
+        type="button"
+        className="icon-button icon-only folder-watch-wide"
+        onClick={() => setDialog("new")}
+      >
         <FolderPlusIcon />
         <span>New folder</span>
       </button>
-      <button type="button" className="icon-button icon-only" onClick={() => setDialog("delete")}>
+      <button
+        type="button"
+        className="icon-button icon-only folder-watch-wide"
+        onClick={() => setDialog("delete")}
+      >
         <TrashIcon />
         <span>Delete folder</span>
+      </button>
+      <button
+        type="button"
+        className="icon-button icon-only folder-watch-more"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((current) => !current)}
+      >
+        <MoreIcon />
+        <span>Folder actions</span>
       </button>
       <div className="folder-watch-control">
         <button
           type="button"
-          className="icon-button"
+          className="icon-button folder-watch-wide"
           aria-expanded={open}
           data-active={level !== "none" || undefined}
           onClick={() => setOpen((current) => !current)}
         >
           <EyeIcon />
-          <span>{watchLabel(level, "Watch folder")}</span>
+          <span>{watchText}</span>
         </button>
         {open ? (
           <WatchPopover
@@ -281,6 +350,17 @@ export function FolderWatch({
           />
         ) : null}
       </div>
+      {menuOpen ? (
+        <MoreMenu
+          label="Folder actions"
+          groups={[
+            { id: "parent", actions: parentAction },
+            { id: "folder", actions: folderActions },
+            { id: "delete", actions: deleteAction },
+          ]}
+          onClose={closeMenu}
+        />
+      ) : null}
       {dialog === "rename" ? (
         <RenameFolderDialog
           folder={folder}
