@@ -64,7 +64,7 @@ import {
   type BridgeCommand,
   type BridgeMessage,
   copyFromPreview,
-  openFromPreview,
+  followFromPreview,
   readerIsActing,
   type SelectionRect,
   sendToPreview,
@@ -94,6 +94,8 @@ export type ArtifactFullProps = {
   onOpenGallery: (filters: Partial<GalleryFilters>) => void;
   onProfile: () => void;
   onOpenArtifact: (id: string, target?: ArtifactTarget) => void;
+  /** Shows a page of the application, e.g. from a link in the artifact. */
+  onNavigate: (path: string) => void;
   /** A version to open the panel on, e.g. from a notification. */
   versionId?: string | null;
   /** A comment to open the panel on and reveal in the artifact. */
@@ -369,6 +371,7 @@ type BridgeHandlers = {
   onEntry: (key: string, change: { value: unknown } | null) => Promise<void>;
   onFound: (found: FindResult) => void;
   onFocus: (commentId: string) => void;
+  onNavigate: (path: string) => void;
 };
 
 // The frame just loaded (or reloaded), so it knows nothing yet.
@@ -396,7 +399,7 @@ function handleBridgeMessage(message: BridgeMessage, handlers: BridgeHandlers) {
   } else if (message.type === "selection") {
     showSelection(message, handlers);
   } else if (message.type === "open") {
-    openFromPreview(message.url);
+    followFromPreview(message, handlers.onNavigate);
   } else if (message.type === "hash") {
     showFragment(message.hash);
   } else if (message.type === "set" || message.type === "clear") {
@@ -769,6 +772,7 @@ export function ArtifactFull({
   onOpenGallery,
   onProfile,
   onOpenArtifact,
+  onNavigate,
   versionId = null,
   commentId = null,
   find = null,
@@ -862,6 +866,7 @@ export function ArtifactFull({
           setFocusedId(commentId);
           setPanelOpen(true);
         },
+        onNavigate,
       }),
     [
       panelOpen,
@@ -873,6 +878,7 @@ export function ArtifactFull({
       changeEntry,
       fromMarkdown,
       setFound,
+      onNavigate,
     ],
   );
 

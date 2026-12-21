@@ -70,6 +70,7 @@ function fullProps(overrides: Partial<ArtifactFullProps> = {}): ArtifactFullProp
     onOpenGallery: () => {},
     onProfile: () => {},
     onOpenArtifact: () => {},
+    onNavigate: () => {},
     ...overrides,
   };
 }
@@ -1351,6 +1352,60 @@ describe("links in the artifact", () => {
     } finally {
       window.open = original;
     }
+  });
+
+  describe("to this application", () => {
+    const original = window.open;
+    let opened: unknown[][];
+    const app = (path: string) => `${window.location.origin}${path}`;
+
+    beforeEach(() => {
+      opened = [];
+      window.open = ((...args: unknown[]) => {
+        opened.push(args);
+        return null;
+      }) as typeof window.open;
+    });
+
+    afterEach(() => {
+      window.open = original;
+      delete (navigator as { userActivation?: unknown }).userActivation;
+    });
+
+    async function follow(message: Record<string, unknown>) {
+      stubFetch(answer);
+      const shown: string[] = [];
+      renderFull({ onNavigate: (path) => shown.push(path) });
+      const frame = (await screen.findByTitle("Preview of Sales chart")) as HTMLIFrameElement;
+      await sendFromFrame(frame, { type: "open", ...message });
+      return shown;
+    }
+
+    test("shows another artifact in this tab", async () => {
+      expect(await follow({ url: app("/a/artifact-2") })).toEqual(["/a/artifact-2"]);
+      expect(opened).toEqual([]);
+    });
+
+    test("shows another version of this artifact in this tab", async () => {
+      expect(await follow({ url: app("/a/artifact-1?version=v1") })).toEqual([
+        "/a/artifact-1?version=v1",
+      ]);
+      expect(opened).toEqual([]);
+    });
+
+    test("opens a new tab when the reader asked for one", async () => {
+      expect(await follow({ url: app("/a/artifact-2"), newTab: true })).toEqual([]);
+      expect(opened).toEqual([[app("/a/artifact-2"), "_blank", "noopener,noreferrer"]]);
+    });
+
+    test("moves nowhere without the reader's click", async () => {
+      Object.defineProperty(navigator, "userActivation", {
+        value: { isActive: false },
+        configurable: true,
+      });
+      expect(await follow({ url: app("/a/artifact-2") })).toEqual([]);
+      expect(opened).toEqual([]);
+    });
   });
 });
 

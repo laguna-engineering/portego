@@ -303,6 +303,7 @@ export function App() {
         onOpenFolder={(folderId) => navigate(galleryPath({ folderId }))}
         onOpenGallery={(filters) => navigate(galleryPath(filters))}
         onOpenArtifact={(id, target) => navigate(artifactPath(id, target))}
+        onNavigate={navigate}
         onProfile={() => navigate("/profile")}
         onOpenTrash={() => navigate("/trash")}
         onDeleted={(deleted, folderId) => {

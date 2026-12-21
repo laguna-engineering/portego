@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import type { CommentAnchor, Entry } from "./api.ts";
+import { type Route, readRoute } from "./router.ts";
 
 /**
  * The parent's side of the conversation with a preview. The document in the
@@ -17,7 +18,8 @@ export type BridgeMessage =
   | { type: "ready" }
   | { type: "selection"; anchor: CommentAnchor | null; rect: SelectionRect | null }
   | { type: "focus"; id: string }
-  | { type: "open"; url: string }
+  /** `newTab` is true when the reader asked for a new tab or window, e.g. with a modifier key. */
+  | { type: "open"; url: string; newTab: boolean }
   | { type: "hash"; hash: string }
   | { type: "set"; key: string; value: unknown }
   | { type: "clear"; key: string }
@@ -190,7 +192,7 @@ export function readBridgeMessage(data: unknown): BridgeMessage | null {
   }
   if (message.type === "open") {
     const url = readUrl(message.url);
-    return url ? { type: "open", url } : null;
+    return url ? { type: "open", url, newTab: message.newTab === true } : null;
   }
   if (message.type === "hash") {
     // Refused when long rather than cut, like a URL. Empty means no fragment.
@@ -251,6 +253,50 @@ export function sendToPreview(frame: HTMLIFrameElement | null, command: BridgeCo
 export function openFromPreview(url: string): void {
   if (navigator.userActivation && !navigator.userActivation.isActive) return;
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * The pages of the application a link in a preview may open in this tab:
+ * pages to read. The sign-in, consent, and approval pages act on a query the
+ * link's author wrote, so a link to one still opens in a new tab.
+ */
+const IN_PLACE: ReadonlySet<Route["name"]> = new Set([
+  "gallery",
+  "artifact",
+  "shared",
+  "member",
+  "profile",
+  "trash",
+]);
+
+/**
+ * The path to show in this tab for a link from the preview, or null when the
+ * link leads away from the application or to a page it does not open in place.
+ */
+export function pathInApplication(url: string): string | null {
+  const target = new URL(url);
+  if (target.origin !== window.location.origin) return null;
+  if (!IN_PLACE.has(readRoute(target).name)) return null;
+  return `${target.pathname}${target.search}${target.hash}`;
+}
+
+/**
+ * Follows a link from the preview. A link to the application, such as another
+ * artifact or another version of this one, opens in this tab, unless the
+ * reader asked for a new one. Any other link opens in a new tab. The frame
+ * cannot navigate this page itself: this page decides, and only during a click.
+ */
+export function followFromPreview(
+  message: Extract<BridgeMessage, { type: "open" }>,
+  navigate: (path: string) => void,
+): void {
+  const path = message.newTab ? null : pathInApplication(message.url);
+  if (path === null) {
+    openFromPreview(message.url);
+    return;
+  }
+  if (navigator.userActivation && !navigator.userActivation.isActive) return;
+  navigate(path);
 }
 
 /**

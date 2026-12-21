@@ -133,6 +133,14 @@ bridge. That grants it nothing:
   `http:` or `https:` URL, opens it only while the reader's click is still
   active, and opens it with `noopener,noreferrer`. The new tab gets no handle
   on the page and no referrer, and the frame never gets a window of its own.
+- A link to the application itself, such as another artifact or another
+  version of this one, opens in the reader's own tab, unless they asked for a
+  new one with a modifier key or the middle button. The page decides this,
+  not the frame: it checks that the URL is on its own origin and leads to a
+  page to read (the gallery, an artifact or its public link, a profile, the
+  trash), and moves only while the reader's click is still active. The
+  sign-in, consent, and approval pages act on a query the link's author wrote,
+  so a link to one still opens in a new tab.
 - A link to a part of the document, such as `#item-42`, stays in the frame.
   The bridge reports the frame's new fragment, and the page puts it on its own
   address, so a copied address opens the artifact at that part. The page
@@ -396,7 +404,8 @@ describes the setup. These rules make the headers safe to read:
   it directly, which gives up the framing described above for those five
   minutes. The application never produces such a link itself.
 - A reader's click anywhere in an artifact lets it ask for one `http:` or
-  `https:` page in a new tab, as a link on any web page can.
+  `https:` page in a new tab, as a link on any web page can, or move the
+  reader's tab to another page to read in the application.
 - A reader's click lets an artifact set or clear that reader's entries on that
   artifact for a few seconds, within the rate limit. The browser reports that
   the page was clicked, not where, so a click on Portego itself counts too,

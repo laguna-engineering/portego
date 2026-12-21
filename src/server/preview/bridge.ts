@@ -5,7 +5,7 @@ import { parseComment, renderCommentNodes } from "../../shared/comment-format.ts
  * a passage. The document runs in an opaque origin, so the page that frames
  * it cannot read a selection made inside. This script reports selections and
  * paints highlights instead, over `postMessage` and nothing else. It also
- * passes link clicks to the page, which opens them in a new tab.
+ * passes link clicks to the page, which decides where they open.
  *
  * The document is untrusted, and it can remove, replace, or imitate this
  * script. Nothing here grants it anything: the parent treats every message as
@@ -323,8 +323,9 @@ export const BRIDGE_SCRIPT = `(() => {
   });
 
   // Most sites refuse to be framed, and the sandbox allows no popups, so the
-  // page opens links in a new tab. On the window, this runs after the
-  // document's own handlers and skips a click they already handled.
+  // page hands links to the application, which opens them in a new tab, or in
+  // its own tab when they lead to the application. On the window, this runs
+  // after the document's own handlers and skips a click they already handled.
   const follow = (event) => {
     if (event.defaultPrevented || (event.type === "auxclick" && event.button !== 1)) return;
     const link = event
@@ -346,7 +347,9 @@ export const BRIDGE_SCRIPT = `(() => {
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") return;
     event.preventDefault();
-    send({ type: "open", url: url.href });
+    // The reader asked for a new tab or window, as a browser reads the click.
+    const newTab = event.type === "auxclick" || event.metaKey || event.ctrlKey || event.shiftKey;
+    send({ type: "open", url: url.href, newTab });
   };
   window.addEventListener("click", follow);
   window.addEventListener("auxclick", follow);
