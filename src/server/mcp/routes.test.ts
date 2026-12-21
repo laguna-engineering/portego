@@ -896,6 +896,42 @@ describe("a deployment without private artifacts", () => {
   });
 });
 
+describe("a deployment that makes new artifacts private", () => {
+  let strict: LiveTestServer;
+  let agent: McpClient;
+
+  beforeAll(async () => {
+    strict = await createLiveTestServer({ defaultVisibility: "private" });
+    const owner = await strict.signIn();
+    agent = await authorizeClient(strict, {
+      cookie: owner,
+      clientId: await registerClient(strict, owner),
+    });
+  });
+
+  afterAll(() => {
+    strict.stop();
+  });
+
+  test("tells agents a new artifact is private unless they share it", async () => {
+    const response = await agent.call({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const body = (await response.json()) as {
+      result: { tools: { name: string; description: string }[] };
+    };
+    const upload = body.result.tools.find((tool) => tool.name === "upload_artifact");
+    expect(upload?.description).toContain("This deployment makes a new artifact private");
+    expect(upload?.description).not.toContain("makes a new artifact shared");
+  });
+
+  test("creates a private artifact when the upload does not say", async () => {
+    const result = await callTool(agent, "upload_artifact", {
+      title: "Draft",
+      html: "<!doctype html><title>Draft</title><p>x</p>",
+    });
+    expect(result.result?.structuredContent).toMatchObject({ visibility: "private" });
+  });
+});
+
 describe("agent feedback", () => {
   const ADMIN = {
     sub: "google-admin",

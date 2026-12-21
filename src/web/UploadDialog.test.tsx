@@ -15,6 +15,7 @@ function renderDialog(
     onClose?: () => void;
     maxUploadBytes?: number;
     privateArtifacts?: boolean;
+    defaultVisibility?: "shared" | "private";
     initialFolderId?: string | null;
   } = {},
 ) {
@@ -22,6 +23,7 @@ function renderDialog(
     <UploadDialog
       maxUploadBytes={options.maxUploadBytes ?? LIMIT}
       privateArtifacts={options.privateArtifacts ?? true}
+      {...(options.defaultVisibility ? { defaultVisibility: options.defaultVisibility } : {})}
       initialFolderId={options.initialFolderId ?? null}
       onClose={options.onClose ?? (() => {})}
       onUploaded={options.onUploaded ?? (() => {})}
@@ -127,7 +129,32 @@ describe("uploading", () => {
     await userEvent.upload(fileInput(), htmlFile());
     await userEvent.click(screen.getByRole("button", { name: "Upload" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.has("visibility")).toBe(false);
+    expect(sent[0]?.get("visibility")).toBe("shared");
+  });
+
+  test("starts private on a deployment that makes new artifacts private", async () => {
+    const sent: FormData[] = [];
+    stubUploads(sent, () => ({ status: 201, body: { artifact: artifact() } }));
+
+    renderDialog({ defaultVisibility: "private" });
+    const box = screen.getByRole("checkbox", { name: "Private: only you can see it" });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    await userEvent.upload(fileInput(), htmlFile());
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.get("visibility")).toBe("private");
+  });
+
+  test("sends visibility shared when the box is cleared on such a deployment", async () => {
+    const sent: FormData[] = [];
+    stubUploads(sent, () => ({ status: 201, body: { artifact: artifact() } }));
+
+    renderDialog({ defaultVisibility: "private" });
+    await userEvent.upload(fileInput(), htmlFile());
+    await userEvent.click(screen.getByRole("checkbox", { name: "Private: only you can see it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.get("visibility")).toBe("shared");
   });
 
   test("sends visibility private when the box is ticked", async () => {
@@ -142,9 +169,16 @@ describe("uploading", () => {
     expect(sent[0]?.get("visibility")).toBe("private");
   });
 
-  test("does not offer privacy on a deployment that turned private artifacts off", () => {
+  test("does not offer privacy on a deployment that turned private artifacts off", async () => {
+    const sent: FormData[] = [];
+    stubUploads(sent, () => ({ status: 201, body: { artifact: artifact() } }));
+
     renderDialog({ privateArtifacts: false });
     expect(screen.queryByRole("checkbox", { name: "Private: only you can see it" })).toBeNull();
+    await userEvent.upload(fileInput(), htmlFile());
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.has("visibility")).toBe(false);
   });
 
   test("shows the upload in progress and stops a second submission", async () => {

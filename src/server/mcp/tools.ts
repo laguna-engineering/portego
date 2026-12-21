@@ -516,8 +516,12 @@ function registerUploadTools(
         "find ids with list_folders and list_tags, and omit both unless the user names a folder " +
         "or tags. " +
         (privateArtifacts
-          ? "visibility private makes the artifact visible only to you; omit it unless the user " +
-            "asks, which makes a new artifact shared and keeps a version's visibility. "
+          ? context.service.defaultVisibility === "private"
+            ? "This deployment makes a new artifact private: visible only to you. Set visibility " +
+              "shared only when the user asks to share it; omit it otherwise, which keeps a new " +
+              "artifact private and a version's visibility as it is. "
+            : "visibility private makes the artifact visible only to you; omit it unless the " +
+              "user asks, which makes a new artifact shared and keeps a version's visibility. "
           : "") +
         "To send images as separate files instead of data URIs, use create_upload_ticket.",
       inputSchema: {
@@ -569,6 +573,7 @@ function registerUploadTools(
         url: z.string(),
         versionNumber: z.number().int(),
         newArtifact: z.boolean(),
+        visibility: z.enum(["shared", "private"]),
       },
     },
     async ({
@@ -606,6 +611,7 @@ function registerUploadTools(
           url: context.webUrl(artifact.id),
           versionNumber: artifact.versionCount,
           newArtifact,
+          visibility: artifact.visibility,
         });
       } catch (error) {
         return refuse(error);

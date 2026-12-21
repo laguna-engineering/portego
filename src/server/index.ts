@@ -75,6 +75,7 @@ const artifacts = createArtifactService({
   maxImages: env.ARTIFACT_MAX_IMAGES,
   maxImageBytesTotal: env.ARTIFACT_IMAGES_MAX_BYTES,
   privateArtifacts: env.PRIVATE_ARTIFACTS,
+  defaultVisibility: env.DEFAULT_VISIBILITY,
   publicLinks: env.PUBLIC_LINKS,
   events,
   ...(varda ? { varda } : {}),

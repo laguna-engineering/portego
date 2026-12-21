@@ -243,9 +243,11 @@ see [varda-integration.md](varda-integration.md).
   `allowDuplicateTitle` set to `true` creates the artifact anyway. A matching
   title never adds a version by itself. Someone else's private artifact does
   not count, because the error would reveal its id.
-- `visibility` is `shared` or `private`. A new artifact without it is shared;
-  a new version without it keeps the artifact's visibility. Only the creator
-  can set it on a version.
+- `visibility` is `shared` or `private`. A new artifact without it gets the
+  deployment's `DEFAULT_VISIBILITY`, which is shared unless the deployment
+  made it private, and a guest's is always shared. A new version without it
+  keeps the artifact's visibility. Only the creator can set it on a version.
+  `GET /api/me` gives the default as `features.defaultVisibility`.
 - `folderId` files the artifact in a folder, and one `tagId` part per tag
   replaces its tags, with the rules of `PATCH /api/artifacts/:id/organization`.
   On a new version, an omitted field keeps the artifact's folder or tags. An

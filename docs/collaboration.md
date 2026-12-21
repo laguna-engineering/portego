@@ -26,8 +26,10 @@ is what matters: every status change stores `statusChangedBy` and
 `statusChangedAt`, archiving stores `archivedBy` and `archivedAt`, and a
 comment stores its author and creation time.
 
-An artifact is shared by default. Its creator, and only its creator, can make
-it private, which hides it from everyone else, and share it again. Someone
+An artifact is shared by default. A deployment with
+`DEFAULT_VISIBILITY=private` makes a new one private instead, and the upload
+dialog starts with Private ticked; a guest's artifact is still shared. Its
+creator, and only its creator, can make it private, which hides it from everyone else, and share it again. Someone
 who opens the link to another person's private artifact sees a page that says
 "This artifact is private." and shows nothing else about it, not even who owns
 it. The API's rules are in [api.md](api.md#visibility). A deployment can turn

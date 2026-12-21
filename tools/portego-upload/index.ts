@@ -162,6 +162,7 @@ type ArtifactSummary = {
   byteSize: number;
   sha256: string;
   versionCount: number;
+  visibility: "shared" | "private";
 };
 
 type Artifact = {
@@ -172,6 +173,7 @@ type Artifact = {
   url: string;
   versionNumber: number;
   newArtifact: boolean;
+  visibility: "shared" | "private";
 };
 
 class UploadError extends Error {}
@@ -669,6 +671,7 @@ async function upload(options: {
     url: `${deployment().origin}/a/${encodeURIComponent(body.artifact.id)}`,
     versionNumber: body.artifact.versionCount,
     newArtifact: body.newArtifact ?? true,
+    visibility: body.artifact.visibility,
   };
 }
 
@@ -813,9 +816,11 @@ async function serve(): Promise<void> {
           .enum(["shared", "private"])
           .optional()
           .describe(
-            "private makes the artifact visible only to the user; only its creator can set " +
-              "this. Give it only when the user asks. Omitted makes a new artifact shared and " +
-              "keeps a version's visibility.",
+            "private makes the artifact visible only to the user, shared makes it visible to " +
+              "everyone who signs in; only its creator can set this. Give it only when the " +
+              "user asks. Omitted gives a new artifact the deployment's default, shared unless " +
+              "the deployment made it private, and keeps a version's visibility. The returned " +
+              "visibility says which it got.",
           ),
       },
       outputSchema: {
@@ -826,6 +831,7 @@ async function serve(): Promise<void> {
         sha256: z.string(),
         versionNumber: z.number().int(),
         newArtifact: z.boolean(),
+        visibility: z.enum(["shared", "private"]),
       },
     },
     async ({
@@ -1468,7 +1474,7 @@ async function main(): Promise<void> {
     const path = firstPositional(rest);
     if (!path)
       throw new UploadError(
-        "Usage: upload <file> [--markdown | --markdown-file text.md] [--title T] [--description D] [--artifact-id ID | --allow-duplicate-title] [--folder-id ID] [--private]",
+        "Usage: upload <file> [--markdown | --markdown-file text.md] [--title T] [--description D] [--artifact-id ID | --allow-duplicate-title] [--folder-id ID] [--private | --shared]",
       );
     const artifact = await upload({
       path,
@@ -1479,7 +1485,11 @@ async function main(): Promise<void> {
       artifactId: readFlag(rest, "artifact-id"),
       allowDuplicateTitle: rest.includes("--allow-duplicate-title"),
       folderId: readFlag(rest, "folder-id"),
-      ...(rest.includes("--private") ? { visibility: "private" as const } : {}),
+      ...(rest.includes("--private")
+        ? { visibility: "private" as const }
+        : rest.includes("--shared")
+          ? { visibility: "shared" as const }
+          : {}),
     });
     console.log(artifact.url);
     return;

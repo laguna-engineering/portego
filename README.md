@@ -71,7 +71,9 @@ The Share control sets who can see an artifact: only its creator, everyone
 who can sign in, or anyone with its link. A public link opens without
 signing in, and a visitor gives a name before adding entries. Revoking a link
 stops it, and a new link is a different one. `PRIVATE_ARTIFACTS` and
-`PUBLIC_LINKS` turn these on or off for a deployment.
+`PUBLIC_LINKS` turn these on or off for a deployment, and
+`DEFAULT_VISIBILITY=private` makes a new artifact private until its creator
+shares it.
 
 ![The Share popover with a public link](docs/images/share.jpg)
 
@@ -272,6 +274,7 @@ name, logos, and colors.
 | `ARTIFACT_MAX_IMAGES` | `20`      | Image files one upload may carry. Each image is at most 10 MiB. |
 | `ARTIFACT_IMAGES_MAX_BYTES` | `52428800` | Combined size of one upload's images, in bytes (50 MiB). |
 | `PRIVATE_ARTIFACTS` | `true`     | `false` turns private artifacts off. The server does not start while private artifacts exist. |
+| `DEFAULT_VISIBILITY` | `shared`  | Who can see a new artifact whose upload does not say: `shared` or `private`. A guest's artifact is always shared. `private` needs `PRIVATE_ARTIFACTS=true`. |
 | `PUBLIC_LINKS` | `false`          | `true` lets a creator share an artifact with anyone who has its link, without signing in. Turning it off stops every link and keeps them for when it is on again. |
 | `AUTH_PROVIDERS` | none           | Enabled provider ids, comma separated. Known ids: `google`, `oidc`. |
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | none | Domains admitted after authentication. |

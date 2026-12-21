@@ -22,7 +22,7 @@ import {
   type ServiceAccountService,
 } from "./service-accounts/service.ts";
 import { createActivityStore } from "./storage/activity.ts";
-import { createArtifactStore } from "./storage/artifacts.ts";
+import { type ArtifactVisibility, createArtifactStore } from "./storage/artifacts.ts";
 import { createCommentStore } from "./storage/comments.ts";
 import { createEntryStore } from "./storage/entries.ts";
 import { createFeedbackStore } from "./storage/feedback.ts";
@@ -81,6 +81,7 @@ export type TestServer = {
 export type TestServerOptions = {
   maxUploadBytes?: number;
   privateArtifacts?: boolean;
+  defaultVisibility?: ArtifactVisibility;
   publicLinks?: boolean;
   /** The origin the app answers on. A live server passes its own. */
   baseURL?: string;
@@ -172,6 +173,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.privateArtifacts === undefined
       ? {}
       : { privateArtifacts: options.privateArtifacts }),
+    ...(options.defaultVisibility ? { defaultVisibility: options.defaultVisibility } : {}),
     ...(options.publicLinks === undefined ? {} : { publicLinks: options.publicLinks }),
     access,
   });
@@ -267,6 +269,7 @@ export async function createLiveTestServer(
     serveClient?: boolean;
     idleTimeout?: number;
     privateArtifacts?: boolean;
+    defaultVisibility?: ArtifactVisibility;
     publicLinks?: boolean;
     serviceAccounts?: boolean;
     teams?: boolean;
@@ -295,6 +298,7 @@ export async function createLiveTestServer(
     ...(options.privateArtifacts === undefined
       ? {}
       : { privateArtifacts: options.privateArtifacts }),
+    ...(options.defaultVisibility ? { defaultVisibility: options.defaultVisibility } : {}),
     ...(options.publicLinks === undefined ? {} : { publicLinks: options.publicLinks }),
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),

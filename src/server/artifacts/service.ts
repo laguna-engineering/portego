@@ -419,6 +419,8 @@ export type ArtifactService = {
   maxImageBytesTotal: number;
   /** False when the deployment turned private artifacts off. */
   privateArtifacts: boolean;
+  /** Who can see a new artifact whose upload does not say. */
+  defaultVisibility: ArtifactVisibility;
   /** True when the deployment lets artifacts be opened with a public link. */
   publicLinks: boolean;
 };
@@ -497,6 +499,11 @@ export function createArtifactService(options: {
    */
   privateArtifacts?: boolean;
   /**
+   * Who can see a new artifact whose upload does not say, except a guest's,
+   * which is always shared. Private needs privateArtifacts. Defaults to shared.
+   */
+  defaultVisibility?: ArtifactVisibility;
+  /**
    * True lets a creator give an artifact a public link. False keeps existing
    * links stored but stops them working. Defaults to false.
    */
@@ -535,6 +542,10 @@ export function createArtifactService(options: {
           "Set PRIVATE_ARTIFACTS=true, or make them shared before turning it off.",
       );
     }
+  }
+  const defaultVisibility = options.defaultVisibility ?? "shared";
+  if (defaultVisibility === "private" && !privateArtifacts) {
+    throw new Error("A new artifact cannot be private by default while private artifacts are off.");
   }
   const readVisibility = (visibility: unknown): ArtifactVisibility => {
     const checked = parseVisibility(visibility);
@@ -786,6 +797,7 @@ export function createArtifactService(options: {
     maxImages,
     maxImageBytesTotal,
     privateArtifacts,
+    defaultVisibility,
     publicLinks,
 
     list(viewer, input = {}) {
@@ -1078,7 +1090,8 @@ export function createArtifactService(options: {
         ...versionText,
         entrySchema,
         images,
-        visibility,
+        // A guest cannot have a private artifact, so the default leaves it shared.
+        visibility: visibility ?? (uploader.guest ? "shared" : defaultVisibility),
         // Filed in the same insert, so it is never readable outside its folder.
         ...(folderId === undefined ? {} : { folderId }),
         createdBy: input.createdBy,
