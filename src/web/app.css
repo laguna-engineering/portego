@@ -2070,6 +2070,10 @@ button.danger {
   color: var(--ink);
 }
 
+.version-pill[aria-pressed="true"] {
+  color: var(--accent);
+}
+
 .version-pill .icon {
   width: 0.75rem;
   height: 0.75rem;
