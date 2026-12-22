@@ -300,13 +300,18 @@ export function useComments(currentUserId: string) {
 export function useEntries(artifact: Artifact | null, setProblem: (problem: string) => void) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [varda, setVarda] = useState<VardaStatus | null>(null);
+  const [prAuthorId, setPrAuthorId] = useState<string | null>(null);
   /** The entry the artifact just recorded for the reader, shown for a moment. */
   const [recorded, setRecorded] = useTransient<string>(4000);
 
-  const handleEntries = useCallback((list: Entry[], status: VardaStatus | null) => {
-    setEntries(list);
-    setVarda(status);
-  }, []);
+  const handleEntries = useCallback(
+    (list: Entry[], status: VardaStatus | null, author: string | null) => {
+      setEntries(list);
+      setVarda(status);
+      setPrAuthorId(author);
+    },
+    [],
+  );
 
   const pageEntries = useMemo((): PageEntry[] => entries.map(toPageEntry), [entries]);
 
@@ -325,7 +330,7 @@ export function useEntries(artifact: Artifact | null, setProblem: (problem: stri
     [artifact, setProblem, setRecorded],
   );
 
-  return { varda, handleEntries, pageEntries, recorded, changeEntry };
+  return { varda, prAuthorId, handleEntries, pageEntries, recorded, changeEntry };
 }
 
 export function useFind(
@@ -427,6 +432,7 @@ type FrameState = {
   pageEntries: PageEntry[];
   currentUserId: string;
   varda: VardaStatus | null;
+  prAuthorId: string | null;
 };
 
 /** Sends the frame each change it shows, in an order the frame depends on. */
@@ -445,6 +451,7 @@ export function useFrameSync(frameRef: RefObject<HTMLIFrameElement | null>, stat
     pageEntries,
     currentUserId,
     varda,
+    prAuthorId,
   } = state;
 
   useEffect(() => {
@@ -478,8 +485,9 @@ export function useFrameSync(frameRef: RefObject<HTMLIFrameElement | null>, stat
       entries: pageEntries,
       viewerId: currentUserId,
       varda,
+      prAuthorId,
     });
-  }, [frameRef, pageEntries, currentUserId, varda]);
+  }, [frameRef, pageEntries, currentUserId, varda, prAuthorId]);
 }
 
 export function useLiveReload(

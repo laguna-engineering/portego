@@ -50,6 +50,7 @@ describe("applyMigrations", () => {
       "trashedAt",
       "trashedBy",
       "trashBatch",
+      "shareReadOnly",
     ]);
   });
 

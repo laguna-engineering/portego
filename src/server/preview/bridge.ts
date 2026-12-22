@@ -35,6 +35,7 @@ export const BRIDGE_SCRIPT = `(() => {
     comments: [],
     entries: [],
     viewerId: null,
+    readOnly: false,
     set: (key, value) => send({ type: "set", key, value }),
     clear: (key) => send({ type: "clear", key }),
     renderComment: (text, element) => renderCommentNodes(parseComment(String(text)), element),
@@ -448,11 +449,14 @@ export const BRIDGE_SCRIPT = `(() => {
       const entries = Array.isArray(message.entries) ? message.entries : [];
       window.portego.entries = entries;
       window.portego.viewerId = typeof message.viewerId === "string" ? message.viewerId : null;
+      window.portego.readOnly = message.readOnly === true;
       const varda = message.varda;
       window.portego.varda =
         varda && typeof varda.account === "string"
           ? { account: varda.account, connected: varda.connected === true }
           : null;
+      window.portego.prAuthorId =
+        typeof message.prAuthorId === "string" ? message.prAuthorId : null;
       window.dispatchEvent(new CustomEvent("portego:entries", { detail: entries }));
       land();
     } else if (message.type === "code-copy") {

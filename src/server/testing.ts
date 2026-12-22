@@ -28,6 +28,7 @@ import { createEntryStore } from "./storage/entries.ts";
 import { createFeedbackStore } from "./storage/feedback.ts";
 import { applyMigrations } from "./storage/migrations.ts";
 import { createOrganizationStore } from "./storage/organization.ts";
+import { createPrAuthorStore } from "./storage/pr-authors.ts";
 import { createProfileStore } from "./storage/profiles.ts";
 import { createSearchStore } from "./storage/search.ts";
 import { createServiceAccountStore } from "./storage/service-accounts.ts";
@@ -92,6 +93,9 @@ export type TestServerOptions = {
   serviceAccounts?: boolean;
   teams?: boolean;
   agentFeedback?: boolean;
+  githubAccounts?: boolean;
+  /** Needs `teams` and `varda` too. */
+  prAuthorAccess?: boolean;
   admins?: string[];
   /** Admit every authenticated identity instead of the test domain. */
   allowAll?: boolean;
@@ -112,6 +116,8 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),
     ...(options.agentFeedback ? { agentFeedback: true } : {}),
+    ...(options.githubAccounts ? { githubAccounts: true } : {}),
+    ...(options.prAuthorAccess ? { prAuthorAccess: true } : {}),
     ...(options.allowAll ? { allowAll: true } : {}),
   });
   applyMigrations(database);
@@ -133,12 +139,14 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.varda?.graceMs === undefined ? {} : { graceMs: options.varda.graceMs }),
     onChange: () => events.publish({ type: "varda.changed" }),
   });
+  const prAuthors = config.prAuthorAccess ? createPrAuthorStore(database) : null;
   const {
     access,
     teams,
     store: teamStore,
   } = createTeams(database, {
     enabled: config.teams,
+    prAuthors,
     events,
     ...(options.now ? { now: options.now } : {}),
   });
@@ -176,6 +184,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.defaultVisibility ? { defaultVisibility: options.defaultVisibility } : {}),
     ...(options.publicLinks === undefined ? {} : { publicLinks: options.publicLinks }),
     access,
+    prAuthors,
   });
 
   const serviceAccounts = config.serviceAccounts
@@ -274,6 +283,8 @@ export async function createLiveTestServer(
     serviceAccounts?: boolean;
     teams?: boolean;
     agentFeedback?: boolean;
+    prAuthorAccess?: boolean;
+    providers?: ResolvedProvider[];
     admins?: string[];
     now?: () => number;
     varda?: TestServerOptions["varda"];
@@ -303,6 +314,8 @@ export async function createLiveTestServer(
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),
     ...(options.agentFeedback ? { agentFeedback: true } : {}),
+    ...(options.prAuthorAccess ? { prAuthorAccess: true } : {}),
+    ...(options.providers ? { providers: options.providers } : {}),
     ...(options.admins ? { admins: options.admins } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.varda ? { varda: options.varda } : {}),

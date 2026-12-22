@@ -36,13 +36,17 @@ export type BridgeCommand =
   | { type: "comments"; comments: PageComment[] }
   /**
    * `viewerId` is the reader's `authorId`, or null for a guest who has not given a name.
+   * `readOnly` is set on a public link that takes no entries.
    * `varda` is null unless the artifact's changes can reach Varda.
+   * `prAuthorId` is the user who opened the pull request the artifact reviews.
    */
   | {
       type: "entries";
       entries: PageEntry[];
       viewerId: string | null;
+      readOnly?: boolean;
       varda: { account: string; connected: boolean } | null;
+      prAuthorId: string | null;
     }
   /** Marks every match of `query` and makes match `index` current. An empty query clears. */
   | { type: "find"; query: string; index: number }

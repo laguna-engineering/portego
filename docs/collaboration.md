@@ -45,6 +45,9 @@ revoke a link, or make their own artifact private. When someone else adds or rev
 creator is notified. A public link opens the artifact without signing in. Someone who opens the
 link and adds an entry gives a name first. Members see that entry under the
 name, marked as a guest. Guest entries do not appear in the activity feed.
+The person who made a link can make it read-only, which stops it taking entries
+and keeps its URL. It cannot be undone: to let people add entries again, revoke
+the link and make a new one.
 
 ## Comments
 

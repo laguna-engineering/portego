@@ -16,6 +16,7 @@ import { createCommentStore } from "./storage/comments.ts";
 import { createEntryStore } from "./storage/entries.ts";
 import { createFeedbackStore } from "./storage/feedback.ts";
 import { createOrganizationStore } from "./storage/organization.ts";
+import { createPrAuthorStore } from "./storage/pr-authors.ts";
 import { createProfileStore } from "./storage/profiles.ts";
 import { createSearchStore } from "./storage/search.ts";
 import { createServiceAccountStore } from "./storage/service-accounts.ts";
@@ -30,12 +31,14 @@ const authConfig = parseAuthConfig(env, Bun.env);
 const database = openDatabase(databasePath(env.DATA_DIR));
 const auth = createAuth({ config: authConfig, database });
 const events = createEventBus();
+const prAuthors = authConfig.prAuthorAccess ? createPrAuthorStore(database) : null;
 const {
   access,
   teams,
   store: teamStore,
 } = createTeams(database, {
   enabled: authConfig.teams,
+  prAuthors,
   events,
 });
 const artifactStore = createArtifactStore({ database, dataDir: env.DATA_DIR });
@@ -80,6 +83,7 @@ const artifacts = createArtifactService({
   events,
   ...(varda ? { varda } : {}),
   access,
+  prAuthors,
 });
 
 const serviceAccounts = authConfig.serviceAccounts

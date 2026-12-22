@@ -1,4 +1,4 @@
-import type { Folder } from "./api.ts";
+import type { ArtifactStatus, Folder } from "./api.ts";
 
 /** The folder tree in display order: each folder is followed by its children. */
 export function folderRows(folders: Folder[]): { folder: Folder; depth: number }[] {
@@ -88,15 +88,25 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * What a folder holds directly, e.g. "4 artifacts, 1 subfolder". Artifacts
- * are counted as the gallery's filters list them, when the folder has that count.
+ * What a folder holds directly, e.g. "4 artifacts, 1 subfolder", or "3 open
+ * artifacts" with a status. Artifacts are counted as the gallery lists them,
+ * when the folder has `listedByStatus`.
  */
-export function folderContents({ folder, subfolderCount }: Subfolder): string {
+export function folderContents(
+  { folder, subfolderCount }: Subfolder,
+  status: ArtifactStatus | null = null,
+): string {
   if (folder.artifactCount === 0 && subfolderCount === 0) return "Empty";
-  const listed = folder.listedArtifactCount ?? folder.artifactCount;
+  const counts = folder.listedByStatus;
+  const listed = !counts
+    ? folder.artifactCount
+    : status
+      ? counts[status]
+      : counts.open + counts.solved;
+  const noun = counts && status ? `${status} artifact` : "artifact";
   const parts = [];
   // A folder whose artifacts are all filtered out is not empty, so it says 0.
-  if (listed > 0 || subfolderCount === 0) parts.push(plural(listed, "artifact"));
+  if (listed > 0 || subfolderCount === 0) parts.push(plural(listed, noun));
   if (subfolderCount > 0) parts.push(plural(subfolderCount, "subfolder"));
   return parts.join(", ");
 }

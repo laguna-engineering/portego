@@ -1,6 +1,9 @@
 import {
+  type CSSProperties,
   type DragEvent,
   type FormEvent,
+  type PointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -15,12 +18,16 @@ import {
   type FolderDeletion,
   fetchFolderTree,
   fetchTags,
-  restoreFolder,
   setArtifactOrganization,
   setFolderParent,
   type Tag,
 } from "./api.ts";
-import { DeleteFolderDialog, NewFolderDialog, RenameFolderDialog } from "./FolderDialogs.tsx";
+import {
+  DeleteFolderDialog,
+  folderDeletedUndo,
+  NewFolderDialog,
+  RenameFolderDialog,
+} from "./FolderDialogs.tsx";
 import { type FolderRow, folderAncestors, visibleFolderRows } from "./folders.ts";
 import {
   ChevronLeftIcon,
@@ -53,6 +60,13 @@ const VISIBLE_TAGS = 8;
 
 const OPEN_KEY = "portego.library-open";
 const EXPANDED_KEY = "portego.library-expanded";
+const WIDTH_KEY = "portego.library-width";
+
+/** Pixels. The minimum and the default repeat the values of `.library` in app.css. */
+const MIN_WIDTH = 200;
+const MAX_WIDTH = 640;
+const DEFAULT_WIDTH = 288;
+const WIDTH_KEY_STEP = 16;
 
 /** How long a dragged artifact rests on a collapsed folder before the folder opens. */
 const SPRING_OPEN_MS = 700;
@@ -93,6 +107,30 @@ function writeExpanded(ids: Set<string>) {
     window.localStorage.setItem(EXPANDED_KEY, JSON.stringify([...ids]));
   } catch {
     // Storage can be blocked. The tree still works for this visit.
+  }
+}
+
+function clampWidth(width: number): number {
+  const max = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, window.innerWidth / 2));
+  return Math.round(Math.min(max, Math.max(MIN_WIDTH, width)));
+}
+
+/** The width the reader chose, or `null` for the default. */
+function readWidth(): number | null {
+  try {
+    const width = Number.parseFloat(window.localStorage.getItem(WIDTH_KEY) ?? "");
+    return Number.isFinite(width) ? Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeWidth(width: number | null) {
+  try {
+    if (width === null) window.localStorage.removeItem(WIDTH_KEY);
+    else window.localStorage.setItem(WIDTH_KEY, String(width));
+  } catch {
+    // Storage can be blocked. The width still holds for this visit.
   }
 }
 
@@ -192,6 +230,90 @@ function NewFolder({
         </button>
       </div>
     </form>
+  );
+}
+
+/** The panel's right edge. Dragging it or pressing the arrow keys changes the width. */
+function ResizeHandle({
+  panelId,
+  width,
+  onResize,
+  onResizing,
+}: {
+  panelId: string;
+  width: number | null;
+  onResize: (width: number | null) => void;
+  onResizing: (resizing: boolean) => void;
+}) {
+  const drag = useRef<{ pointerId: number; x: number; from: number; to: number | null } | null>(
+    null,
+  );
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    const panel = event.currentTarget.parentElement;
+    if (event.button !== 0 || !panel) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      from: panel.getBoundingClientRect().width,
+      to: null,
+    };
+    onResizing(true);
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId || event.clientX === current.x) return;
+    current.to = clampWidth(current.from + event.clientX - current.x);
+    onResize(current.to);
+  }
+
+  function endDrag() {
+    if (!drag.current) return;
+    if (drag.current.to !== null) writeWidth(drag.current.to);
+    drag.current = null;
+    onResizing(false);
+  }
+
+  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const current = clampWidth(width ?? DEFAULT_WIDTH);
+    const targets: Record<string, number> = {
+      ArrowLeft: current - WIDTH_KEY_STEP,
+      ArrowRight: current + WIDTH_KEY_STEP,
+      Home: MIN_WIDTH,
+      End: MAX_WIDTH,
+    };
+    const target = targets[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const next = clampWidth(target);
+    onResize(next);
+    writeWidth(next);
+  }
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: an hr cannot be operated, and this separator is a control.
+    <div
+      className="library-resize"
+      role="separator"
+      aria-label="Resize folders"
+      aria-orientation="vertical"
+      aria-controls={panelId}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={MAX_WIDTH}
+      aria-valuenow={width ?? DEFAULT_WIDTH}
+      tabIndex={0}
+      title="Drag to resize. Double-click to reset."
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onLostPointerCapture={endDrag}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => {
+        onResize(null);
+        writeWidth(null);
+      }}
+    />
   );
 }
 
@@ -297,6 +419,8 @@ export function Library({
   const [open, setOpen] = useState(readOpen);
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [allTags, setAllTags] = useState(false);
+  const [width, setWidth] = useState(readWidth);
+  const [resizing, setResizing] = useState(false);
   const [expanded, setExpanded] = useState(readExpanded);
   const [drop, setDrop] = useState<DropTarget | null>(null);
   // The list's own dragover handler runs in the same event as a row's, before
@@ -514,7 +638,11 @@ export function Library({
     : tags.filter((tag, index) => index < VISIBLE_TAGS || tagIds.includes(tag.id));
 
   return (
-    <nav aria-label="Folders and tags" className={open ? "library" : "library collapsed"}>
+    <nav
+      aria-label="Folders and tags"
+      className={`library${open ? "" : " collapsed"}${resizing ? " resizing" : ""}`}
+      style={width === null ? undefined : ({ "--library-width": `${width}px` } as CSSProperties)}
+    >
       <div className="library-panel" id={panelId} inert={!open}>
         <div className="library-panel-content">
           <div className="library-heading">
@@ -735,6 +863,15 @@ export function Library({
         </div>
       </div>
 
+      {open ? (
+        <ResizeHandle
+          panelId={panelId}
+          width={width}
+          onResize={setWidth}
+          onResizing={setResizing}
+        />
+      ) : null}
+
       {menu ? (
         <FolderMenu
           folder={menu.folder}
@@ -765,13 +902,7 @@ export function Library({
             )
               onFilter({ folderId: parentId });
             void refresh(true);
-            onDeleted?.({
-              message:
-                deletion.artifactCount > 0
-                  ? `${deleted.name} and ${deletion.artifactCount} ${deletion.artifactCount === 1 ? "artifact" : "artifacts"} moved to the trash.`
-                  : `${deleted.name} moved to the trash.`,
-              undo: () => restoreFolder(deleted.id),
-            });
+            onDeleted?.(folderDeletedUndo(deleted, deletion));
           }}
           onClose={closeDialog}
         />

@@ -16,8 +16,8 @@ function describeValue(value: unknown): string {
 export type EntriesProps = {
   artifactId: string;
   currentUserId: string;
-  /** Reports the current list and Varda's status whenever they change, to pass on to the artifact. */
-  onEntries?: (entries: Entry[], varda: VardaStatus | null) => void;
+  /** Reports what the artifact's page needs whenever it changes. */
+  onEntries?: (entries: Entry[], varda: VardaStatus | null, prAuthorId: string | null) => void;
 };
 
 /**
@@ -28,6 +28,7 @@ export type EntriesProps = {
 export function Entries({ artifactId, currentUserId, onEntries }: EntriesProps) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [varda, setVarda] = useState<VardaStatus | null>(null);
+  const [prAuthorId, setPrAuthorId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -35,6 +36,7 @@ export function Entries({ artifactId, currentUserId, onEntries }: EntriesProps) 
       const loaded = await fetchEntries(artifactId);
       setEntries(loaded.entries);
       setVarda(loaded.varda);
+      setPrAuthorId(loaded.prAuthorId);
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : "Could not read the responses.");
     }
@@ -45,8 +47,8 @@ export function Entries({ artifactId, currentUserId, onEntries }: EntriesProps) 
   }, [load]);
 
   useEffect(() => {
-    onEntries?.(entries, varda);
-  }, [entries, varda, onEntries]);
+    onEntries?.(entries, varda, prAuthorId);
+  }, [entries, varda, prAuthorId, onEntries]);
 
   useLiveEvents((event) => {
     if (

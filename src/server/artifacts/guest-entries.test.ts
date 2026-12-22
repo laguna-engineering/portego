@@ -177,3 +177,76 @@ describe("guest entries", () => {
     expect((await join(token, "Late")).status).toBe(404);
   });
 });
+
+describe("a read-only link", () => {
+  function link(id: string, body?: unknown) {
+    return server.app.request(`/api/artifacts/${id}/link`, {
+      method: "POST",
+      headers: { cookie, origin: TEST_BASE_URL, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+
+  test("shows the entries, and refuses a guest who joined while it took entries", async () => {
+    const { id, token } = await linked();
+    const visitor = await guest(token);
+    expect((await setGuestEntry(token, visitor.token, "vote:P-01", true)).status).toBe(200);
+
+    const narrowed = await link(id, { readOnly: true });
+    expect(await narrowed.json()).toMatchObject({
+      artifact: { publicLink: true, publicLinkReadOnly: true },
+      url: expect.stringContaining(token),
+    });
+
+    // Guest tokens do not expire, so the link itself has to refuse them.
+    const refusals = [
+      await join(token, "Someone"),
+      await setGuestEntry(token, visitor.token, "vote:P-02", true),
+      await clearGuestEntry(token, visitor.token, "vote:P-01"),
+    ];
+    for (const res of refusals) {
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    }
+    expect((await publicEntries(token)).entries.map((entry) => entry.key)).toEqual(["vote:P-01"]);
+    const shared = await server.app.request(`/api/shared/${token}`);
+    expect(await shared.json()).toMatchObject({ readOnly: true });
+  });
+
+  test("never takes entries again, because its URL may be posted in public", async () => {
+    const { id, token } = await linked();
+    await link(id, { readOnly: true });
+    for (const body of [undefined, {}, { readOnly: false }]) {
+      expect(await (await link(id, body)).json()).toMatchObject({
+        artifact: { publicLinkReadOnly: true },
+      });
+    }
+    expect((await join(token, "Someone")).status).toBe(403);
+  });
+
+  test("leaves the next link writable once it is gone", async () => {
+    const { id } = await linked();
+    const headers = { cookie, origin: TEST_BASE_URL, "content-type": "application/json" };
+    const setVisibility = (visibility: string) =>
+      server.app.request(`/api/artifacts/${id}/visibility`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ visibility }),
+      });
+    const removals = [
+      () => server.app.request(`/api/artifacts/${id}/link`, { method: "DELETE", headers }),
+      () => setVisibility("private"),
+    ];
+    for (const remove of removals) {
+      await link(id, { readOnly: true });
+      expect((await remove()).status).toBe(200);
+      const { url } = (await (await link(id)).json()) as { url: string };
+      expect((await join(url.split("/s/")[1] ?? "", "Someone")).status).toBe(200);
+    }
+  });
+
+  test("refuses a readOnly that is not a boolean, instead of making a writable link", async () => {
+    const { id } = await linked();
+    expect((await link(id, { readOnly: "true" })).status).toBe(400);
+  });
+});

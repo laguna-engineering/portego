@@ -3,6 +3,7 @@ import { type AccessService, createAccessService, OPEN_ACCESS } from "../access/
 import { ServiceError } from "../artifacts/errors.ts";
 import { emailDomain, parseAllowedDomains, SERVICE_ACCOUNT_EMAIL_DOMAIN } from "../auth/policy.ts";
 import type { EventBus } from "../events/bus.ts";
+import type { PrAuthorStore } from "../storage/pr-authors.ts";
 import {
   createTeamStore,
   type FolderEntry,
@@ -207,12 +208,17 @@ export function createTeamService(options: {
  */
 export function createTeams(
   database: Database,
-  options: { enabled: boolean; events?: EventBus; now?: () => number },
+  options: {
+    enabled: boolean;
+    prAuthors?: PrAuthorStore | null;
+    events?: EventBus;
+    now?: () => number;
+  },
 ): { access: AccessService; teams: TeamService | null; store: TeamStore | null } {
   if (!options.enabled) return { access: OPEN_ACCESS, teams: null, store: null };
   const store = createTeamStore(database);
   return {
-    access: createAccessService(store),
+    access: createAccessService(store, options.prAuthors),
     teams: createTeamService({ store, events: options.events, now: options.now }),
     store,
   };

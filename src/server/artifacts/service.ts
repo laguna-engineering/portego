@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   type Reader,
   readsArtifact,
+  readsAsAuthor,
   readsFolder,
   type Viewer,
   withReadableParent,
@@ -29,6 +30,7 @@ import { ContentMissingError, InvalidCursorError } from "../storage/artifacts.ts
 import type { Comment, CommentAnchor, CommentStore } from "../storage/comments.ts";
 import { type Entry, type EntryStore, guestAuthorId } from "../storage/entries.ts";
 import type { ArtifactOrganization } from "../storage/organization.ts";
+import type { PrAuthorStore } from "../storage/pr-authors.ts";
 import type {
   NameHit,
   SearchHit,
@@ -75,13 +77,20 @@ export const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** What a client is allowed to see. The storage key stays on the server. */
 export type ArtifactSummary = Omit<
   Artifact,
-  "storageKey" | "createdBy" | "createdByName" | "createdByEmail" | "shareToken"
+  "storageKey" | "createdBy" | "createdByName" | "createdByEmail" | "shareToken" | "shareReadOnly"
 > &
   ArtifactOrganization & {
     /** Who uploaded it. A name, because a card shows a person and not an id. Null email for a guest. */
     creator: { id: string; name: string; email: string | null };
     /** Whether anyone with its public link can open it. The link itself is read from its own route. */
     publicLink: boolean;
+    /** Whether that link refuses entries. False without a link. */
+    publicLinkReadOnly: boolean;
+    /**
+     * Set when the viewer reads it only as the author of its pull request.
+     * They can comment and set entries, and change nothing else.
+     */
+    reviewOnly?: true;
   };
 
 /** A summary in a list, with what the viewer has seen of it. */
@@ -271,6 +280,12 @@ export type ArtifactService = {
   get: (id: string, viewer: Viewer) => ArtifactSummary;
   /** Whether `viewer` may read the artifact. False when it does not exist. */
   canRead: (id: string, viewer: Viewer) => boolean;
+  /** Refuses someone who cannot change the artifact, including its pull request's author. */
+  requireEdit: (id: string, userId: string) => void;
+  /** Whether the user is Varda's account, with PR_AUTHOR_ACCESS on. */
+  canSetPrAuthor: (userId: string) => boolean;
+  /** Lets the GitHub account with this numeric id open the artifact. Null removes it. */
+  setPrAuthor: (id: string, githubId: string | null, actorId: string) => void;
   /**
    * Whether each account may read the artifact, from one read of the artifact
    * and of its folder's path. Keep it for one event at most. `asShared` answers
@@ -314,15 +329,19 @@ export type ArtifactService = {
   setVisibility: (id: string, visibility: unknown, actorId: string) => ArtifactSummary;
   /** The secret in the public link, for anyone who can see the artifact. Null when there is no working link. */
   shareToken: (id: string, actorId: string) => string | null;
+  /** True for the person who made the link, while it still takes entries. */
+  canMakeLinkReadOnly: (id: string, actorId: string) => boolean;
   /**
    * Gives the artifact a public link, or keeps the one it has. Anyone who can
    * see a shared artifact may. A private one is its creator's alone, and
-   * becomes shared with everyone signed in.
+   * becomes shared with everyone signed in. `readOnly` makes a new link refuse
+   * entries, or the existing one if the actor made it. A read-only link never
+   * takes entries again, because it may be posted where anyone can find it.
    */
   createShareLink: (
     id: string,
     actorId: string,
-    options?: { inApp?: boolean },
+    options?: { inApp?: boolean; readOnly?: boolean },
   ) => { artifact: ArtifactSummary; token: string };
   /** Removes the public link. The artifact stays shared with everyone signed in. */
   revokeShareLink: (id: string, actorId: string, options?: { inApp?: boolean }) => ArtifactSummary;
@@ -381,6 +400,8 @@ export type ArtifactService = {
    * Every person's entries, and the schema the current version declares. An
    * entry whose value the schema formats like a comment carries `format`.
    * `varda` is null unless the artifact's changes can reach Varda.
+   * `prAuthorId` is the user who opened the pull request the artifact reviews,
+   * null when that is not recorded or they have not signed in with GitHub.
    */
   entries: (
     id: string,
@@ -389,6 +410,7 @@ export type ArtifactService = {
     entries: (Entry & { format?: "comment" })[];
     schema: unknown;
     varda: VardaStatus | null;
+    prAuthorId: string | null;
   };
   /** Sets the author's value for a key, replacing any value they had. */
   setEntry: (
@@ -410,6 +432,7 @@ export type ArtifactService = {
     entries: PublicEntry[];
     schema: unknown;
     varda: VardaStatus | null;
+    prAuthorId: string | null;
   };
   /** As setEntry, for a guest of the artifact the public link opens. */
   setGuestEntry: (shareToken: string, guest: Guest, key: string, value: unknown) => PublicEntry;
@@ -434,18 +457,28 @@ function toSummary(
   const {
     storageKey: _hidden,
     shareToken,
+    shareReadOnly,
     createdBy,
     createdByName,
     createdByEmail,
     ...summary
   } = artifact;
   const folder = organization?.folder ?? null;
+  const publicLink = publicLinks && shareToken !== null && artifact.archivedAt === null;
   return {
     ...summary,
     creator: { id: createdBy, name: createdByName, email: reader?.guest ? null : createdByEmail },
-    publicLink: publicLinks && shareToken !== null && artifact.archivedAt === null,
-    folder: folder && reader ? withReadableParent(folder, reader) : folder,
+    publicLink,
+    publicLinkReadOnly: publicLink && shareReadOnly,
+    // A pull request's author can read the artifact and not its folder.
+    folder:
+      folder && reader
+        ? readsFolder(reader, folder.id)
+          ? withReadableParent(folder, reader)
+          : null
+        : folder,
     tags: organization?.tags ?? [],
+    ...(reader && readsAsAuthor(reader, artifact) && { reviewOnly: true as const }),
   };
 }
 
@@ -522,6 +555,8 @@ export function createArtifactService(options: {
   >;
   /** Every folder is open to everyone when absent. */
   access?: AccessService;
+  /** Absent or null when PR_AUTHOR_ACCESS is off. Needs `varda`. */
+  prAuthors?: PrAuthorStore | null;
 }): ArtifactService {
   const { store, markdownStore, commentStore, entryStore, searchStore, organization } = options;
   const access = options.access ?? OPEN_ACCESS;
@@ -557,6 +592,7 @@ export function createArtifactService(options: {
   // Published after the write returns, so a failed write announces nothing.
   const publish = options.events?.publish ?? (() => {});
   const varda = options.varda;
+  const prAuthors = options.prAuthors ?? null;
   const announce = (row: VardaRow | null) => {
     if (row) varda?.outbox.announce(row);
   };
@@ -599,11 +635,13 @@ export function createArtifactService(options: {
   // An artifact in a folder the viewer cannot read does not exist for them.
   // PRIVATE stays for another member's private artifact, as before teams.
   // The reader knows only the artifact's folder path: never pass it to a list
-  // or a search.
-  const open = (id: string, viewer: Viewer): { artifact: Artifact; reader: Reader } => {
+  // or a search. `openToReview` also lets the pull request's author in: use it
+  // only to read, comment, and set entries.
+  const openToReview = (id: string, viewer: Viewer): { artifact: Artifact; reader: Reader } => {
     const artifact = store.get(id);
     if (!artifact) throw new ServiceError("NOT_FOUND", "No such artifact.");
     const reader = access.readers([artifact.folderId])(viewer);
+    if (readsAsAuthor(reader, artifact)) return { artifact, reader };
     if (!readsFolder(reader, artifact.folderId)) {
       throw new ServiceError("NOT_FOUND", "No such artifact.");
     }
@@ -612,7 +650,18 @@ export function createArtifactService(options: {
     }
     return { artifact, reader };
   };
+  const open = (id: string, viewer: Viewer): { artifact: Artifact; reader: Reader } => {
+    const opened = openToReview(id, viewer);
+    if (readsAsAuthor(opened.reader, opened.artifact)) {
+      throw new ServiceError(
+        "FORBIDDEN",
+        "You can read and answer this review, but only people with access to its folder can change it.",
+      );
+    }
+    return opened;
+  };
   const visible = (id: string, viewer: Viewer): Artifact => open(id, viewer).artifact;
+  const reviewable = (id: string, viewer: Viewer): Artifact => openToReview(id, viewer).artifact;
   const refuseGuestLinks = (reader: Reader) => {
     if (reader.guest) {
       throw new ServiceError("FORBIDDEN", "A guest cannot make or remove public links.");
@@ -638,7 +687,7 @@ export function createArtifactService(options: {
   };
 
   const writableKey = (id: string, authorId: string, key: string) => {
-    const artifact = visible(id, { userId: authorId });
+    const artifact = reviewable(id, { userId: authorId });
     if (!isEntryKey(key)) {
       throw new ServiceError(
         "INVALID_INPUT",
@@ -764,10 +813,20 @@ export function createArtifactService(options: {
       );
   };
 
+  const madeLink = (artifact: Artifact, actorId: string) =>
+    (store.linkMaker(artifact.id) ?? artifact.createdBy) === actorId;
+
+  const refuseReadOnlyLink = (artifact: Artifact) => {
+    if (artifact.shareReadOnly) {
+      throw new ServiceError("FORBIDDEN", "This link is read-only.");
+    }
+  };
+
   /** The linked artifact, and the guest's author id once their token is checked against it. */
   const guestWrite = (shareToken: string, guest: Guest, key: string) => {
     const artifact = store.getByShareToken(shareToken);
     const shared = sharedArtifactOf(artifact);
+    refuseReadOnlyLink(shared);
     if (shared.id !== guest.artifactId) {
       throw new ServiceError("UNAUTHENTICATED", "Give your name again to add to this artifact.");
     }
@@ -819,15 +878,39 @@ export function createArtifactService(options: {
     },
 
     get(id, viewer) {
-      const { artifact, reader } = open(id, viewer);
+      const { artifact, reader } = openToReview(id, viewer);
       return summary(artifact, reader);
     },
 
     canRead(id, viewer) {
       const artifact = store.access(id);
-      return (
-        artifact !== null && readsArtifact(access.readers([artifact.folderId])(viewer), artifact)
-      );
+      if (artifact === null) return false;
+      const reader = access.readers([artifact.folderId])(viewer);
+      return readsArtifact(reader, artifact) || readsAsAuthor(reader, { ...artifact, id });
+    },
+
+    requireEdit(id, userId) {
+      visible(id, { userId });
+    },
+
+    canSetPrAuthor: (userId) => prAuthors !== null && userId === varda?.account,
+
+    setPrAuthor(id, githubId, actorId) {
+      if (!prAuthors || actorId !== varda?.account) {
+        throw new ServiceError(
+          "FORBIDDEN",
+          "Only Varda's account can set a pull request's author.",
+        );
+      }
+      if (githubId !== null && !/^[1-9]\d{0,19}$/.test(githubId)) {
+        throw new ServiceError(
+          "INVALID_INPUT",
+          "githubId is GitHub's numeric user id, not the login.",
+        );
+      }
+      visible(id, { userId: actorId });
+      prAuthors.set({ artifactId: id, githubId, setBy: actorId, now: Date.now() });
+      publish({ type: "artifact.changed", id });
     },
 
     audience(id, options = {}) {
@@ -835,7 +918,10 @@ export function createArtifactService(options: {
       if (artifact === null) return () => false;
       const asRead = options.asShared ? { ...artifact, visibility: "shared" as const } : artifact;
       const readerOf = access.readers([artifact.folderId]);
-      return (userId) => readsArtifact(readerOf({ userId }), asRead);
+      return (userId) => {
+        const reader = readerOf({ userId });
+        return readsArtifact(reader, asRead) || readsAsAuthor(reader, { ...asRead, id });
+      };
     },
 
     search(viewer, input) {
@@ -1104,7 +1190,7 @@ export function createArtifactService(options: {
     },
 
     versions(id, viewer) {
-      const { reader } = open(id, viewer);
+      const { reader } = openToReview(id, viewer);
       return store.versions(id).map((version) => toVersionSummary(version, reader));
     },
 
@@ -1124,6 +1210,17 @@ export function createArtifactService(options: {
       return publicLinks ? artifact.shareToken : null;
     },
 
+    canMakeLinkReadOnly(id, actorId) {
+      const { artifact, reader } = open(id, { userId: actorId });
+      return (
+        publicLinks &&
+        !reader.guest &&
+        artifact.shareToken !== null &&
+        !artifact.shareReadOnly &&
+        madeLink(artifact, actorId)
+      );
+    },
+
     // A private artifact is visible only to its creator, so only they get past
     // `visible` to share it.
     createShareLink(id, actorId, options = {}) {
@@ -1134,12 +1231,26 @@ export function createArtifactService(options: {
       const { reader } = opened;
       refuseGuestLinks(reader);
       let { artifact } = opened;
+      if (
+        options.readOnly &&
+        artifact.shareToken !== null &&
+        !artifact.shareReadOnly &&
+        !madeLink(artifact, actorId)
+      ) {
+        throw new ServiceError(
+          "FORBIDDEN",
+          "Someone else made this artifact's public link, and only they can make it read-only. " +
+            "Revoke it to make a new one.",
+        );
+      }
       if (artifact.visibility === "private") {
         artifact = store.setVisibility(id, "shared") ?? artifact;
       }
       const token = artifact.shareToken ?? randomBytes(24).toString("base64url");
-      if (artifact.shareToken === null) {
-        artifact = store.setShareToken(id, token, actorId, options) ?? artifact;
+      const readOnly =
+        options.readOnly === true || (artifact.shareToken !== null && artifact.shareReadOnly);
+      if (artifact.shareToken === null || readOnly !== artifact.shareReadOnly) {
+        artifact = store.setShareToken(id, token, actorId, { ...options, readOnly }) ?? artifact;
       }
       publish({ type: "artifact.changed", id });
       return { artifact: summary(artifact, reader), token };
@@ -1164,6 +1275,7 @@ export function createArtifactService(options: {
 
     startGuest(shareToken, name) {
       const artifact = sharedArtifactOf(store.getByShareToken(shareToken));
+      refuseReadOnlyLink(artifact);
       const checked = typeof name === "string" ? name.trim() : "";
       if (
         checked === "" ||
@@ -1192,6 +1304,7 @@ export function createArtifactService(options: {
         entries: listEntries(artifact).map(publicEntry),
         schema: schema === null ? null : JSON.parse(schema),
         varda: vardaStatus(artifact),
+        prAuthorId: prAuthors?.userIdOf(artifact.id) ?? null,
       };
     },
 
@@ -1237,18 +1350,18 @@ export function createArtifactService(options: {
     },
 
     comments(id, viewer) {
-      const { reader } = open(id, viewer);
+      const { reader } = openToReview(id, viewer);
       const comments = commentStore.list(id);
       return reader.guest ? comments.map(withoutEmail) : comments;
     },
 
     readCommentIds(id, viewer) {
-      visible(id, viewer);
+      reviewable(id, viewer);
       return viewer.userId === null ? [] : commentStore.readIds(viewer.userId, id);
     },
 
     markCommentsRead(id, userId, commentIds) {
-      visible(id, { userId });
+      reviewable(id, { userId });
       if (commentIds.length > COMMENT_READ_BATCH) {
         throw new ServiceError(
           "INVALID_INPUT",
@@ -1259,7 +1372,7 @@ export function createArtifactService(options: {
     },
 
     addComment(id, input) {
-      const artifact = visible(id, { userId: input.authorId });
+      const artifact = reviewable(id, { userId: input.authorId });
       const body = input.body.trim();
       if (body === "") throw new ServiceError("INVALID_INPUT", "Write something first.");
       if (body.length > COMMENT_MAX_LENGTH) {
@@ -1301,7 +1414,7 @@ export function createArtifactService(options: {
     },
 
     deleteComment(id, commentId, actorId) {
-      visible(id, { userId: actorId });
+      reviewable(id, { userId: actorId });
       const comment = commentStore.get(commentId);
       if (!comment || comment.artifactId !== id) {
         throw new ServiceError("NOT_FOUND", "No such comment.");
@@ -1321,7 +1434,7 @@ export function createArtifactService(options: {
 
     // Like an artifact's status, anyone who can comment can solve or reopen a thread.
     setCommentSolved(id, commentId, solved, actorId, options) {
-      const { reader } = open(id, { userId: actorId });
+      const { reader } = openToReview(id, { userId: actorId });
       const comment = commentStore.get(commentId);
       if (!comment || comment.artifactId !== id) {
         throw new ServiceError("NOT_FOUND", "No such comment.");
@@ -1337,7 +1450,7 @@ export function createArtifactService(options: {
 
     // A reaction never touches the thread's solved state and never subscribes the actor.
     reactToComment(id, commentId, { emoji, reacted, actorId }) {
-      const { reader } = open(id, { userId: actorId });
+      const { reader } = openToReview(id, { userId: actorId });
       const forReader = (comment: Comment) => (reader.guest ? withoutEmail(comment) : comment);
       const comment = commentStore.get(commentId);
       if (!comment || comment.artifactId !== id) {
@@ -1356,7 +1469,7 @@ export function createArtifactService(options: {
     },
 
     entries(id, viewer) {
-      const { artifact, reader } = open(id, viewer);
+      const { artifact, reader } = openToReview(id, viewer);
       const schema = entryStore.schema(artifact.currentVersionId);
       const entries = listEntries(artifact);
       return {
@@ -1365,6 +1478,7 @@ export function createArtifactService(options: {
           : entries,
         schema: schema === null ? null : JSON.parse(schema),
         varda: vardaStatus(artifact),
+        prAuthorId: prAuthors?.userIdOf(artifact.id) ?? null,
       };
     },
 
@@ -1387,13 +1501,13 @@ export function createArtifactService(options: {
     },
 
     async markdown(id, viewer, versionId) {
-      const { artifact, reader } = open(id, viewer);
+      const { artifact, reader } = openToReview(id, viewer);
       const version = requireVersion(store, id, versionId ?? artifact.currentVersionId);
       return { artifact: summary(artifact, reader), ...(await versionMarkdown(version)) };
     },
 
     async source(id, viewer, versionId) {
-      const { artifact, reader } = open(id, viewer);
+      const { artifact, reader } = openToReview(id, viewer);
       const version = requireVersion(store, id, versionId ?? artifact.currentVersionId);
       const content = await readSource(store, version.id);
       return {
@@ -1404,7 +1518,7 @@ export function createArtifactService(options: {
     },
 
     async image(id, viewer, versionId, name) {
-      visible(id, viewer);
+      reviewable(id, viewer);
       requireVersion(store, id, versionId);
       try {
         const result = await store.readVersionImage(versionId, name);

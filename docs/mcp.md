@@ -183,6 +183,7 @@ of it has to pass the browser's `Host` through unchanged.
 | `create_upload_ticket` | A short-lived URL and ticket for sending an HTML file directly, without putting it in a tool argument. |
 | `set_artifact_status` | Mark an artifact solved or open again, archive it, or both. Records the caller as the actor. |
 | `set_artifact_visibility` | Make an artifact `private`, visible only to the caller, or `shared` again. Only the artifact's creator can change it. |
+| `create_public_link` | Give an artifact a read-only [public link](api.md#public-links), or make the one the caller made read-only, and return its URL. Refused when someone else made a link that takes entries. Offered only with `PUBLIC_LINKS=true`. |
 | `list_folders` | List the shared folder tree. |
 | `create_folder`, `update_folder`, `delete_folder` | Manage shared folders. Deleting a folder moves it and what it holds to the trash for 30 days. |
 | `delete_artifact` | Move an artifact to the trash for 30 days. |
@@ -195,6 +196,7 @@ of it has to pass the browser's `Host` through unchanged.
 | `add_artifact_comment` | Adds a comment as the caller, on the current version by default or the one named by an optional `versionId`, optionally as a reply to a root comment via `parentId`. A reply reopens a solved thread. Comments cannot be edited. |
 | `set_comment_solved` | Marks a thread solved, or reopens it, by its root comment's id. |
 | `list_artifact_entries` | Every person's entries on one artifact, with the schema the current version declares. See [entries.md](entries.md). |
+| `set_artifact_pr_author` | Records who opened the pull request an artifact reviews, by numeric GitHub user id, so that person can open it. Offered only to Varda's account, with `PR_AUTHOR_ACCESS=true`. See [varda-integration.md](varda-integration.md#pull-request-authors). |
 | `set_artifact_entry` | Sets the caller's value for one key, checked against the artifact's schema. |
 | `clear_artifact_entry` | Removes the caller's value for one key. |
 | `get_artifact_markdown` | The artifact's static content as Markdown, current version by default or the one named by an optional `versionId`. Its `source` says whether the version supplied Markdown or the server generated it from HTML. `empty` says so when a page renders everything from JavaScript. |

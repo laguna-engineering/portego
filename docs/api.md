@@ -25,11 +25,16 @@ false when the deployment turned private artifacts off,
 on, `features.serviceAccounts`, which is true when the deployment turned
 service accounts on, and the deployment's `appName`. `user.admin` is true for
 a person listed in `PORTEGO_ADMINS`.
-With `TEAMS=true`, it also has `features.teams: true` and `user.guest`.
+With `TEAMS=true`, it also has `features.teams: true` and `user.guest`. With
+`GITHUB_ACCOUNTS=true`, it has `features.githubAccounts: true`.
 
 With `TEAMS=true`, an artifact in a folder the caller cannot read answers
 `NOT_FOUND` on every route, as if it did not exist, and lists, search, and
 counts leave it out. `PRIVATE` stays for another member's private artifact.
+With `PR_AUTHOR_ACCESS=true`, a pull request's author reads the artifact that
+reviews it although they cannot read its folder. That artifact has
+`reviewOnly: true` and `folder: null`, and routes that change it answer
+`FORBIDDEN`.
 A guest gets `null` for every `email` field. The rules are in
 [organization.md](organization.md#teams).
 
@@ -315,7 +320,10 @@ directly in that folder. Counts cover only the artifacts the caller can see,
 here and for tags. `artifactCount` includes solved and archived artifacts. With
 `status` (`open` or `solved`) or `archived` (`true` or `false`) in the query,
 each record also has `listedArtifactCount`: how many of them
-`GET /api/artifacts?folderId=<id>` lists with the same filters. `POST /api/folders` accepts `{ "name", "parentId"? }`;
+`GET /api/artifacts?folderId=<id>` lists with the same filters. It also has
+`listedByStatus`, `{ open, solved }`: how many open and solved artifacts that
+list shows with the same `archived` filter, whatever `status` is. The response
+then has `rootListedByStatus`, the same two counts for unfiled artifacts. `POST /api/folders` accepts `{ "name", "parentId"? }`;
 omit `parentId` for a root folder. `PATCH /api/folders/:id` accepts either or
 both fields, with `parentId: null` moving a folder to the root. A folder cannot
 be its own parent or descendant. Deleting one moves it, its subfolders, and the
@@ -398,15 +406,22 @@ Making an artifact private also revokes its public link.
 
 A deployment with `PUBLIC_LINKS=true` lets anyone who can see an artifact give
 it a public link, `<APP_URL>/s/<token>`. Only its creator can see a private
-artifact, so only they can share one this way. The token is 192 random bits. Anyone
-with the link can open the artifact's current version and add entries,
-without signing in. Everyone signed in still sees the artifact as before.
+artifact, so only they can share one this way. The token is 192 random bits.
+Anyone with the link can open the artifact's current version without signing in
+and, unless the link is read-only, add entries. Everyone signed in still sees
+the artifact as before.
 
 - `POST /api/artifacts/:id/link` returns `{ artifact, url }`. It makes a
-  private artifact shared. Asking again returns the same link.
-- `GET /api/artifacts/:id/link` returns `{ url }`, which is `null` when there
-  is no link. The link appears nowhere else: listings, search, and the
-  artifact itself carry only `publicLink: true`.
+  private artifact shared. Asking again returns the same link. The JSON body is
+  optional: `{ "readOnly": true }` makes a new link refuse entries, and the
+  existing one too if the caller made it. For someone else's link that takes
+  entries, it answers `FORBIDDEN`. A read-only link never takes entries again, whatever a later request
+  sends. To let people add entries, revoke it and make a new link. An
+  artifact's `publicLinkReadOnly` says which kind it has.
+- `GET /api/artifacts/:id/link` returns `{ url, canMakeReadOnly }`. `url` is
+  `null` when there is no link. `canMakeReadOnly` is true for the person who
+  made a link that takes entries. The link appears nowhere else: listings, search, and the
+  artifact itself carry only `publicLink` and `publicLinkReadOnly`.
 - `DELETE /api/artifacts/:id/link` returns `{ artifact }`. The artifact stays
   shared with everyone signed in. A link made after that is a new one.
 
@@ -416,7 +431,7 @@ company can read what they made.
 
 The public routes take the token from the path and need no session:
 
-- `GET /api/shared/:token` returns `{ artifact, preview }`. `artifact` holds
+- `GET /api/shared/:token` returns `{ artifact, readOnly, preview }`. `artifact` holds
   the title, description, creator's name, and `updatedAt`, and nothing else.
   `preview` is a preview URL for the current version, with `fromMarkdown` as
   above. A signed-in caller
@@ -428,6 +443,8 @@ The public routes take the token from the path and need no session:
   carry an `id` and a `name`, never an email.
 - `PUT` and `DELETE /api/shared/:token/entries` work as the member routes do,
   for the guest the token names.
+- On a read-only link, the `guest` route and both writes answer `FORBIDDEN`,
+  also for a guest who gave a name before the link became read-only.
 
 A revoked link, an unknown one, an archived or private artifact, and a
 deployment with public links off all answer `NOT_FOUND`. A preview opened

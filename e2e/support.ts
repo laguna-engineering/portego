@@ -4,14 +4,20 @@
  * Sign-in uses the offline provider from the server tests, so no browser test
  * touches Google.
  */
+
 import { type Browser, type BrowserContext, chromium } from "playwright";
-import { createLiveTestServer, type LiveTestServer } from "../src/server/testing.ts";
+import type { ResolvedProvider } from "../src/server/auth/providers/index.ts";
+import {
+  createLiveTestServer,
+  type LiveTestServer,
+  type TestServerOptions,
+} from "../src/server/testing.ts";
 
 export type BrowserApp = {
   server: LiveTestServer;
   browser: Browser;
   /** A context carrying a signed-in session cookie. */
-  signedIn: () => Promise<BrowserContext>;
+  signedIn: (cookie?: string) => Promise<BrowserContext>;
   /** A context with no session at all. */
   anonymous: () => Promise<BrowserContext>;
   /**
@@ -29,6 +35,9 @@ export async function startBrowserApp(
     serviceAccounts?: boolean;
     teams?: boolean;
     admins?: string[];
+    prAuthorAccess?: boolean;
+    providers?: ResolvedProvider[];
+    varda?: TestServerOptions["varda"];
   } = {},
 ): Promise<BrowserApp> {
   const server = await createLiveTestServer({ serveClient: true, ...options });
@@ -44,8 +53,8 @@ export async function startBrowserApp(
     server,
     browser,
 
-    async signedIn() {
-      const cookie = await server.signIn();
+    async signedIn(given) {
+      const cookie = given ?? (await server.signIn());
       // Only the first "=" separates the name from the value. A token that
       // contains one would otherwise be silently truncated.
       const separator = cookie.indexOf("=");
