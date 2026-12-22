@@ -35,6 +35,7 @@ The bridge that Portego adds to every preview gives the page:
 | `window.portego.readOnly` | Set before each `portego:entries` event. True on a read-only public link, where `set` and `clear` do nothing. Hide the controls that call them. |
 | `window.portego.varda` | Set before each `portego:entries` event. `{ account, connected }` when the artifact's changes reach the [Varda integration](varda-integration.md#what-a-page-sees): `account` is Varda's `authorId`, and `connected` is true while Varda's listener holds its stream open. Null otherwise. Absent before the first event. |
 | `portego:entries` event on `window` | Fired with the same list in `event.detail` when the page loads, after every change, by anyone, and when Varda's listener connects or goes away. |
+| `window.portego.prAuthorId` | Set before each `portego:entries` event. The `authorId` of the person who opened the pull request the artifact reviews (see [varda-integration.md](varda-integration.md#pull-request-authors)). Null when it is not recorded, or when that person has not signed in. Absent before the first event. |
 | `window.portego.set(key, value)` | Asks to set the reader's value for `key`. |
 | `window.portego.clear(key)` | Asks to remove the reader's value for `key`. |
 | `window.portego.renderComment(text, element)` | Replaces the element's content with `text` formatted as Portego formats comments (see [collaboration.md](collaboration.md#formatting)). It builds text nodes and elements, never HTML, so it is safe for text a reader wrote. |

@@ -112,10 +112,11 @@ export function ArtifactCard({
         className="card-link"
         href={artifactPath(artifact.id)}
         rel="noopener noreferrer"
+        draggable={!artifact.reviewOnly}
         onPointerDown={(event) => {
           longPressed.current = false;
           // While selecting, a click already toggles the card.
-          if (event.button !== 0 || selecting) return;
+          if (event.button !== 0 || selecting || artifact.reviewOnly) return;
           press.current = {
             x: event.clientX,
             y: event.clientY,
@@ -147,7 +148,7 @@ export function ArtifactCard({
           }
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
           event.preventDefault();
-          if (selecting) onToggleSelected(artifact.id);
+          if (selecting && !artifact.reviewOnly) onToggleSelected(artifact.id);
           else onOpen(artifact.id);
         }}
         onDragStart={(event) => {

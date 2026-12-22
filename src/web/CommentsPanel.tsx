@@ -25,7 +25,7 @@ export type CommentsPanelProps = {
   onClose: () => void;
   onComments: (comments: Comment[], readIds: ReadonlySet<string>) => void;
   onShowSolvedChange: (shown: boolean) => void;
-  onEntries: (entries: Entry[], varda: VardaStatus | null) => void;
+  onEntries: (entries: Entry[], varda: VardaStatus | null, prAuthorId: string | null) => void;
   onFocusComment: (id: string) => void;
   focusedId: string | null;
 };

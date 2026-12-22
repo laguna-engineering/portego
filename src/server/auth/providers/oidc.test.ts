@@ -73,6 +73,27 @@ afterEach(() => {
 });
 
 describe("signing in", () => {
+  // PR_AUTHOR_ACCESS adds a Better Auth check that refuses a sign-in which does
+  // not say where it comes from.
+  test("works with PR_AUTHOR_ACCESS on, the first time and again", async () => {
+    server.cleanup();
+    server = await createTestServer({
+      // Varda's test account signs in with Google.
+      providers: [googleTestProvider(), ...oidcProviders()],
+      teams: true,
+      varda: {},
+      prAuthorAccess: true,
+    });
+    for (const _visit of ["first", "again"]) {
+      const { response } = await signInWithOidc({
+        sub: "subject-1",
+        email: "person@acme.example",
+        email_verified: true,
+      });
+      expect(sessionCookie(response)).not.toBe("");
+    }
+  });
+
   test("admits an identity the issuer verified", async () => {
     const { response } = await signInWithOidc({
       sub: "subject-1",

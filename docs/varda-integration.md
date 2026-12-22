@@ -143,6 +143,42 @@ artifact) gets `window.portego.varda` as `{ account, connected }`. See
 - A page opened from a public link has no live events. It reads the status
   when it loads and when the reader returns to the tab.
 
+## Pull request authors
+
+With `PR_AUTHOR_ACCESS=true`, the person who opened a pull request can open its
+review with their GitHub account. They need no invitation and no team. The
+setting needs `github` in `AUTH_PROVIDERS`, `TEAMS=true`, and `VARDA_ACCOUNT`,
+and the server does not start without them.
+
+1. Varda's account calls the MCP tool `set_artifact_pr_author` with the
+   artifact's id and the author's numeric GitHub user id. A login is refused,
+   because a login can change owner. `githubId: null` removes the author. No
+   other account gets the tool.
+2. The author opens the review's link and signs in with GitHub. When the
+   admission policy does not admit their address, they are admitted as a guest
+   without teams. GitHub must report the address as verified.
+3. `list_artifact_entries` returns the author's user id as `prAuthorId`, and
+   the page gets it as `window.portego.prAuthorId`. It is null until someone
+   with that GitHub account has signed in.
+
+A member whose GitHub account is connected to their profile (see
+[authentication.md](authentication.md#connected-github-accounts)) is recognized
+the same way, whichever provider they sign in with.
+
+A member who signs in with another provider connects GitHub on their profile
+before they sign in with GitHub. If the GitHub address is outside the allowed
+domains and they sign in with it first, they get a second user, a guest, and
+that GitHub account can no longer be connected to their member account.
+
+On that artifact the author can read every version, comment, solve threads, and
+set entries. Unless they can also read its folder, they cannot upload a version,
+move, tag, archive, or delete the artifact, change its status or visibility, or
+see or change its public link. They see no folder name.
+
+A private artifact, or one in the trash, gives the author no access and admits
+nobody. When the last artifact that names someone goes away, or the setting is
+turned off, the guest account stays and reads nothing.
+
 ## Retention
 
 Portego deletes events older than 7 days at each stream connect and each

@@ -25,6 +25,7 @@ code.
 | `MICROSOFT_TENANT_ID` | Entra ID tenant GUID, or `organizations` or `common`. See [Microsoft](#microsoft). |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app credentials. |
 | `GITHUB_ACCOUNTS` | `true` lets people connect GitHub accounts to their profile. Needs `github` in `AUTH_PROVIDERS`. See [Connected GitHub accounts](#connected-github-accounts). |
+| `PR_AUTHOR_ACCESS` | `true` lets a pull request's author open its Varda review with their GitHub account, without an invitation. Needs `github` in `AUTH_PROVIDERS`, `TEAMS=true`, and `VARDA_ACCOUNT`. See [varda-integration.md](varda-integration.md#pull-request-authors). |
 | `APP_URL` | Public origin. Callback URLs are built from it. |
 | `SESSION_SECRET` | Signing key. Required in production. |
 | `PORTEGO_ADMINS` | Addresses of the admins, comma separated. Required by `SERVICE_ACCOUNTS`, `TEAMS`, and `AGENT_FEEDBACK`. |

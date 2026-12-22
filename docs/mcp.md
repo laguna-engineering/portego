@@ -196,6 +196,7 @@ of it has to pass the browser's `Host` through unchanged.
 | `add_artifact_comment` | Adds a comment as the caller, on the current version by default or the one named by an optional `versionId`, optionally as a reply to a root comment via `parentId`. A reply reopens a solved thread. Comments cannot be edited. |
 | `set_comment_solved` | Marks a thread solved, or reopens it, by its root comment's id. |
 | `list_artifact_entries` | Every person's entries on one artifact, with the schema the current version declares. See [entries.md](entries.md). |
+| `set_artifact_pr_author` | Records who opened the pull request an artifact reviews, by numeric GitHub user id, so that person can open it. Offered only to Varda's account, with `PR_AUTHOR_ACCESS=true`. See [varda-integration.md](varda-integration.md#pull-request-authors). |
 | `set_artifact_entry` | Sets the caller's value for one key, checked against the artifact's schema. |
 | `clear_artifact_entry` | Removes the caller's value for one key. |
 | `get_artifact_markdown` | The artifact's static content as Markdown, current version by default or the one named by an optional `versionId`. Its `source` says whether the version supplied Markdown or the server generated it from HTML. `empty` says so when a page renders everything from JavaScript. |

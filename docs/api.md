@@ -31,6 +31,10 @@ With `TEAMS=true`, it also has `features.teams: true` and `user.guest`. With
 With `TEAMS=true`, an artifact in a folder the caller cannot read answers
 `NOT_FOUND` on every route, as if it did not exist, and lists, search, and
 counts leave it out. `PRIVATE` stays for another member's private artifact.
+With `PR_AUTHOR_ACCESS=true`, a pull request's author reads the artifact that
+reviews it although they cannot read its folder. That artifact has
+`reviewOnly: true` and `folder: null`, and routes that change it answer
+`FORBIDDEN`.
 A guest gets `null` for every `email` field. The rules are in
 [organization.md](organization.md#teams).
 

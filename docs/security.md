@@ -390,6 +390,11 @@ describes the setup. These rules make the headers safe to read:
   Someone who gets hold of a session can also connect an account of their own.
   Turning the setting off keeps the connected accounts, and they still sign in.
   Disconnecting an account does not end the sessions it started.
+- With `PR_AUTHOR_ACCESS=true`, Varda's account decides which GitHub accounts
+  from outside the allowed domains are admitted. Each one reads only the
+  artifacts that name it. Someone who controls Varda's account can admit
+  others to any artifact Varda's account can read. These people are guests, so
+  the limitation of turning `TEAMS` off, below, applies to them too.
 - With the `proxy` provider, anyone who can reach the application directly and
   knows `AUTH_PROXY_SECRET` can sign in as any admitted identity. Keep the
   application reachable only through the proxy, and keep the secret where the

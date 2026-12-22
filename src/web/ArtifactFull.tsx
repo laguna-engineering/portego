@@ -217,7 +217,7 @@ function headerActions(inputs: ActionInputs): {
       active: watching !== "none",
     }),
   ];
-  const more: HeaderAction[] = [
+  const changes: HeaderAction[] = [
     popoverAction("tags", organizing, setOrganizing, {
       label: "Tags",
       icon: <TagIcon />,
@@ -236,6 +236,9 @@ function headerActions(inputs: ActionInputs): {
         void onChange(() => setArtifactStatus(artifact.id, solved ? "open" : "solved")),
     },
     ...sharingActions(inputs),
+  ];
+  const more: HeaderAction[] = [
+    ...(artifact.reviewOnly ? [] : changes),
     {
       id: "view",
       label: text ? "View preview" : "View markdown",
@@ -269,7 +272,7 @@ function headerActions(inputs: ActionInputs): {
       onSelect: inputs.onDelete,
     },
   ];
-  return { primary, more, end };
+  return { primary, more, end: artifact.reviewOnly ? [] : end };
 }
 
 function commentCount(open: number, unread: number): HeaderAction["count"] {
@@ -698,7 +701,7 @@ export function ArtifactFull({
     setNotice,
     handleComments,
   } = useComments(currentUserId);
-  const { varda, handleEntries, pageEntries, recorded, changeEntry } = useEntries(
+  const { varda, prAuthorId, handleEntries, pageEntries, recorded, changeEntry } = useEntries(
     artifact,
     setProblem,
   );
@@ -722,7 +725,7 @@ export function ArtifactFull({
           { type: "mode", enabled: panelOpen },
           { type: "highlights", anchors: highlights },
           { type: "comments", comments: pageComments },
-          { type: "entries", entries: pageEntries, viewerId: currentUserId, varda },
+          { type: "entries", entries: pageEntries, viewerId: currentUserId, varda, prAuthorId },
         ],
         fromMarkdown,
         panelOpen,
@@ -743,6 +746,7 @@ export function ArtifactFull({
       pageEntries,
       currentUserId,
       varda,
+      prAuthorId,
       changeEntry,
       fromMarkdown,
       setFound,
@@ -765,6 +769,7 @@ export function ArtifactFull({
     pageEntries,
     currentUserId,
     varda,
+    prAuthorId,
   });
 
   // Takes the selection into the composer, like the comment control in the
@@ -911,7 +916,7 @@ export function ArtifactFull({
         artifact={artifact}
         viewedVersion={viewedVersion}
         onOpenFolder={onOpenFolder}
-        onShare={publicLinks ? () => setOrganizing("share") : null}
+        onShare={publicLinks && !artifact.reviewOnly ? () => setOrganizing("share") : null}
         onShowVersions={showVersions}
       />
       <div className="full-actions">

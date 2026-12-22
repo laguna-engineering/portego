@@ -753,6 +753,15 @@ describe("dragging", () => {
 
     expect(data.get(ARTIFACT_DRAG_TYPE)).toBe("a1");
   });
+
+  test("a review the reader can only answer is not dragged", async () => {
+    stubFetch(() => ({
+      body: { items: [artifact({ id: "a1", reviewOnly: true })], nextCursor: null },
+    }));
+    renderGallery();
+    const card = await screen.findByRole("link", { name: /Sales chart/ });
+    expect(card.getAttribute("draggable")).toBe("false");
+  });
 });
 
 describe("selecting", () => {
