@@ -291,6 +291,7 @@ name, logos, and colors.
 | `PORTEGO_ADMINS` | none           | Addresses of the admins, comma separated. Required when `SERVICE_ACCOUNTS=true`, `TEAMS=true`, or `AGENT_FEEDBACK=true`. |
 | `SERVICE_ACCOUNTS` | `false`      | `true` lets an agent sign in with a key pair that an admin approved. See [docs/authentication.md](docs/authentication.md#service-accounts). |
 | `TEAMS`          | `false`        | `true` lets admins restrict folders to teams and invite guests. See [docs/organization.md](docs/organization.md#teams). |
+| `GITHUB_ACCOUNTS` | `false`       | `true` lets people connect GitHub accounts to their profile. Needs `github` in `AUTH_PROVIDERS`. See [docs/authentication.md](docs/authentication.md#connected-github-accounts). |
 | `AGENT_FEEDBACK` | `false`        | `true` lets agents report problems with the MCP tools to the admins. See [docs/mcp.md](docs/mcp.md#agent-feedback). |
 | `VARDA_ACCOUNT`  | none           | User id of Varda's account. Setting it turns the Varda integration on. See [docs/varda-integration.md](docs/varda-integration.md). |
 | `VARDA_GITHUB_WEBHOOK_SECRET` | none | Webhook secret of the GitHub App, at least 32 characters. Needs `VARDA_ACCOUNT`. |

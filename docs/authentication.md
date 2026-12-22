@@ -24,6 +24,7 @@ code.
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Microsoft Entra ID app credentials. |
 | `MICROSOFT_TENANT_ID` | Entra ID tenant GUID, or `organizations` or `common`. See [Microsoft](#microsoft). |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app credentials. |
+| `GITHUB_ACCOUNTS` | `true` lets people connect GitHub accounts to their profile. Needs `github` in `AUTH_PROVIDERS`. See [Connected GitHub accounts](#connected-github-accounts). |
 | `APP_URL` | Public origin. Callback URLs are built from it. |
 | `SESSION_SECRET` | Signing key. Required in production. |
 | `PORTEGO_ADMINS` | Addresses of the admins, comma separated. Required by `SERVICE_ACCOUNTS`, `TEAMS`, and `AGENT_FEEDBACK`. |
@@ -215,6 +216,28 @@ second provider is linked to the existing user with the same email address.
 Both addresses must be verified: the existing user's, and the one the new
 provider returns. Otherwise the sign-in is refused, and no second user is
 created. After linking, the person can sign in with either provider.
+
+## Connected GitHub accounts
+
+With `GITHUB_ACCOUNTS=true`, a signed-in person can connect one or more GitHub
+accounts on their profile. The GitHub address can differ from the Portego one.
+The stored GitHub id says which Portego user is behind a GitHub user.
+
+The `account.githubLogin` column exists with the setting on or off, so every
+deployment runs `bun run migrate` before it starts the version that adds it.
+
+- A connected account is also a way to sign in to that Portego user.
+- GitHub must report the account's address as verified.
+- One GitHub account belongs to one Portego user. Connecting it to a second
+  one is refused.
+- `account.accountId` holds GitHub's numeric id, which identifies the account.
+  `account.githubLogin` is for display. It is read again on every connection
+  and sign-in, and is null when GitHub did not answer.
+- `GET /api/me/github-accounts` lists the accounts, and
+  `DELETE /api/me/github-accounts/:id` disconnects one. It refuses to remove
+  the only account that can sign in.
+- Better Auth's `/link-social` is refused for every provider except GitHub, and
+  its `/unlink-account` is refused.
 
 ## Sessions, cookies, and CSRF
 

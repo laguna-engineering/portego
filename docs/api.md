@@ -25,7 +25,8 @@ false when the deployment turned private artifacts off,
 on, `features.serviceAccounts`, which is true when the deployment turned
 service accounts on, and the deployment's `appName`. `user.admin` is true for
 a person listed in `PORTEGO_ADMINS`.
-With `TEAMS=true`, it also has `features.teams: true` and `user.guest`.
+With `TEAMS=true`, it also has `features.teams: true` and `user.guest`. With
+`GITHUB_ACCOUNTS=true`, it has `features.githubAccounts: true`.
 
 With `TEAMS=true`, an artifact in a folder the caller cannot read answers
 `NOT_FOUND` on every route, as if it did not exist, and lists, search, and

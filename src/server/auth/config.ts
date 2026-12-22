@@ -38,6 +38,8 @@ export type AuthConfig = {
   serviceAccounts: boolean;
   teams: boolean;
   agentFeedback: boolean;
+  /** People can connect GitHub accounts, which also sign them in. */
+  githubAccounts: boolean;
 };
 
 const COOKIE_PREFIX = "portego";
@@ -92,6 +94,9 @@ export function parseAuthConfig(env: Env, source: EnvSource): AuthConfig {
   if (env.AGENT_FEEDBACK && admins.length === 0) {
     errors.push("AGENT_FEEDBACK=true needs PORTEGO_ADMINS, or nobody could read the feedback");
   }
+  if (env.GITHUB_ACCOUNTS && !ids.includes("github")) {
+    errors.push("GITHUB_ACCOUNTS=true needs github in AUTH_PROVIDERS");
+  }
 
   const dynamicRegistration = readBoolean(source.MCP_ALLOW_DYNAMIC_CLIENT_REGISTRATION);
   if (!dynamicRegistration.ok) {
@@ -123,6 +128,7 @@ export function parseAuthConfig(env: Env, source: EnvSource): AuthConfig {
     serviceAccounts: env.SERVICE_ACCOUNTS,
     teams: env.TEAMS,
     agentFeedback: env.AGENT_FEEDBACK,
+    githubAccounts: env.GITHUB_ACCOUNTS,
   };
 }
 

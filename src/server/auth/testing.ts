@@ -54,6 +54,7 @@ export type TestAuthOptions = {
   serviceAccounts?: boolean;
   teams?: boolean;
   agentFeedback?: boolean;
+  githubAccounts?: boolean;
 };
 
 /** An auth instance backed by a throwaway in-memory database. */
@@ -125,6 +126,7 @@ export async function createTestAuth(
     serviceAccounts: options.serviceAccounts ?? false,
     teams: options.teams ?? false,
     agentFeedback: options.agentFeedback ?? false,
+    githubAccounts: options.githubAccounts ?? false,
   };
 
   const database = options.database ?? new Database(":memory:");
