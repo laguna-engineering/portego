@@ -91,6 +91,7 @@ export type TestServerOptions = {
   serviceAccounts?: boolean;
   teams?: boolean;
   agentFeedback?: boolean;
+  githubAccounts?: boolean;
   admins?: string[];
   /** Admit every authenticated identity instead of the test domain. */
   allowAll?: boolean;
@@ -111,6 +112,7 @@ export async function createTestServer(options: TestServerOptions = {}): Promise
     ...(options.serviceAccounts ? { serviceAccounts: true } : {}),
     ...(options.teams ? { teams: true } : {}),
     ...(options.agentFeedback ? { agentFeedback: true } : {}),
+    ...(options.githubAccounts ? { githubAccounts: true } : {}),
     ...(options.allowAll ? { allowAll: true } : {}),
   });
   applyMigrations(database);

@@ -29,6 +29,18 @@ export type HistoryEntry = {
 
 export type Person = { id: string; name: string; joinedAt: number };
 
+/**
+ * `githubId` is GitHub's numeric user id, which stays the same when the login
+ * changes. `login` is null until GitHub has answered for the account once.
+ */
+export type GithubAccount = {
+  id: string;
+  githubId: string;
+  login: string | null;
+  connectedAt: number;
+  updatedAt: number;
+};
+
 export type ProfileStore = {
   avatar: (userId: string) => Avatar | null;
   /** When the avatar last changed, or null if the user has none. */
@@ -61,6 +73,11 @@ export type ProfileStore = {
    * the viewer can open.
    */
   workedOnReadable: (userId: string, viewerId: string, folderScope: FolderScope) => boolean;
+  /** Oldest first. */
+  githubAccounts: (userId: string) => GithubAccount[];
+  removeGithubAccount: (userId: string, id: string) => void;
+  /** How many of the user's accounts belong to one of these providers. */
+  signInAccountCount: (userId: string, providerIds: readonly string[]) => number;
 };
 
 // Version 1 is the upload that created the artifact.
@@ -88,6 +105,9 @@ type HistoryRow = {
   artifactTitle: string;
   filename: string;
 };
+
+// Better Auth writes an ISO string. Rows inserted directly hold epoch ms.
+const epochMs = (value: string | number) => (typeof value === "number" ? value : Date.parse(value));
 
 export function createProfileStore(options: { database: Database }): ProfileStore {
   const { database } = options;
@@ -170,10 +190,7 @@ export function createProfileStore(options: { database: Database }): ProfileStor
         )
         .get(userId) as { id: string; name: string; createdAt: string | number } | null;
       if (!row) return null;
-      // Better Auth writes an ISO string. Rows inserted directly hold epoch ms.
-      const joinedAt =
-        typeof row.createdAt === "number" ? row.createdAt : Date.parse(row.createdAt);
-      return { id: row.id, name: row.name, joinedAt };
+      return { id: row.id, name: row.name, joinedAt: epochMs(row.createdAt) };
     },
 
     history({ userId, viewerId, folderScope, kind, offset, limit }) {
@@ -219,6 +236,44 @@ export function createProfileStore(options: { database: Database }): ProfileStor
         )
         .get(...readableBy(viewerId, folderScope), userId, userId, userId);
       return row !== null;
+    },
+
+    githubAccounts(userId) {
+      const rows = database
+        .query(
+          `select id, accountId, githubLogin, createdAt, updatedAt from account
+           where userId = ? and providerId = 'github' order by createdAt, id`,
+        )
+        .all(userId) as {
+        id: string;
+        accountId: string;
+        githubLogin: string | null;
+        createdAt: string | number;
+        updatedAt: string | number;
+      }[];
+      return rows.map((row) => ({
+        id: row.id,
+        githubId: row.accountId,
+        login: row.githubLogin,
+        connectedAt: epochMs(row.createdAt),
+        updatedAt: epochMs(row.updatedAt),
+      }));
+    },
+
+    removeGithubAccount(userId, id) {
+      database
+        .query("delete from account where id = ? and userId = ? and providerId = 'github'")
+        .run(id, userId);
+    },
+
+    signInAccountCount(userId, providerIds) {
+      const row = database
+        .query(
+          `select count(*) as count from account
+           where userId = ? and providerId in (select value from json_each(?))`,
+        )
+        .get(userId, JSON.stringify(providerIds)) as { count: number };
+      return row.count;
     },
   };
 }

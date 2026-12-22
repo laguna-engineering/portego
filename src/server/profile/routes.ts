@@ -110,6 +110,35 @@ export function profileRoutes(store: ProfileStore, options: { now?: () => number
   return routes;
 }
 
+/** The signed-in person's GitHub accounts. `signInProviders` are the ids that can sign in. */
+export function githubAccountRoutes(store: ProfileStore, signInProviders: readonly string[]) {
+  const routes = new Hono<AppEnv>();
+  routes.use("*", requireUser);
+
+  const list = (userId: string) => ({
+    accounts: store.githubAccounts(userId),
+    canDisconnect: store.signInAccountCount(userId, signInProviders) > 1,
+  });
+
+  routes.get("/", (c) => c.json(list(currentUser(c).id)));
+
+  routes.delete("/:id", (c) => {
+    const userId = currentUser(c).id;
+    const id = c.req.param("id");
+    const { accounts, canDisconnect } = list(userId);
+    if (!accounts.some((account) => account.id === id)) {
+      throw new ServiceError("NOT_FOUND", "You have no such GitHub account.");
+    }
+    if (!canDisconnect) {
+      throw new ServiceError("INVALID_INPUT", "This GitHub account is your only way to sign in.");
+    }
+    store.removeGithubAccount(userId, id);
+    return c.json(list(userId));
+  });
+
+  return routes;
+}
+
 /** Any member's profile, as another signed-in member sees it. */
 export function userRoutes(store: ProfileStore, options: { access?: AccessService } = {}) {
   const access = options.access ?? OPEN_ACCESS;

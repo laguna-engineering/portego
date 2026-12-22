@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 import { type GenericOAuthConfig, genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth/types";
@@ -11,6 +11,7 @@ import { createTeamStore } from "../storage/teams.ts";
 import { fetchClientMetadataResource } from "./client-metadata.ts";
 import { type AuthConfig, MCP_SCOPES, REFRESH_SCOPE } from "./config.ts";
 import { admits, type Identity } from "./policy.ts";
+import { fetchGithubLogin } from "./providers/github.ts";
 import { proxySettingsOf } from "./providers/proxy.ts";
 import { proxySignIn } from "./proxy-sign-in.ts";
 
@@ -83,6 +84,13 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
     });
   };
 
+  const withGithubLogin = async (account: Record<string, unknown>) => {
+    if (!config.githubAccounts || account.providerId !== "github") return;
+    if (typeof account.accessToken !== "string") return;
+    const githubLogin = await fetchGithubLogin(account.accessToken);
+    if (githubLogin) return { data: { githubLogin } };
+  };
+
   return betterAuth({
     appName: config.appName,
     baseURL: config.baseURL,
@@ -92,6 +100,14 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
     // registry keeps each provider's option type inside its own module.
     socialProviders: socialProviders as BetterAuthOptions["socialProviders"],
     emailAndPassword: { enabled: false },
+    account: {
+      // GitHub must stay out of trustedProviders: sign-in would then open an
+      // existing account from an unverified GitHub address. This option covers
+      // every provider, so the hook below keeps linking to GitHub.
+      ...(config.githubAccounts ? { accountLinking: { allowDifferentEmails: true } } : {}),
+      // Declared with the feature off too, so the schema does not depend on it.
+      additionalFields: { githubLogin: { type: "string", required: false, input: false } },
+    },
     session: {
       expiresIn: SESSION_LIFETIME_SECONDS,
       updateAge: 60 * 60 * 24,
@@ -133,7 +149,26 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
       // Client ID Metadata Documents are how an MCP client registers here.
       cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     ],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (!config.githubAccounts) return;
+        const provider = (ctx.body as { provider?: unknown } | undefined)?.provider;
+        // /unlink-account also counts accounts of providers that are turned
+        // off. DELETE /api/me/github-accounts/:id replaces it.
+        const refused =
+          (ctx.path === "/link-social" && provider !== "github") || ctx.path === "/unlink-account";
+        if (!refused) return;
+        throw new APIError("FORBIDDEN", {
+          code: "NOT_SUPPORTED",
+          message: "This service does not support that.",
+        });
+      }),
+    },
     databaseHooks: {
+      account: {
+        create: { before: withGithubLogin },
+        update: { before: withGithubLogin },
+      },
       user: {
         create: {
           before: async (user) => {

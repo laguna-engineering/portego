@@ -383,6 +383,13 @@ describes the setup. These rules make the headers safe to read:
   therefore trusted to verify addresses for every admitted domain. With
   Microsoft, a single-tenant setting trusts that tenant's admin, who can set any
   address on a user in the tenant.
+- With `GITHUB_ACCOUNTS=true`, a connected GitHub account signs in as the
+  Portego user, whatever its own address is. Admission checks the Portego
+  user's address. A person removed from the company's identity provider can
+  therefore still sign in through a GitHub account they connected before.
+  Someone who gets hold of a session can also connect an account of their own.
+  Turning the setting off keeps the connected accounts, and they still sign in.
+  Disconnecting an account does not end the sessions it started.
 - With the `proxy` provider, anyone who can reach the application directly and
   knows `AUTH_PROXY_SECRET` can sign in as any admitted identity. Keep the
   application reachable only through the proxy, and keep the secret where the
