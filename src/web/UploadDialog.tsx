@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   ApiError,
   type Artifact,
+  type ArtifactVisibility,
   createFolder,
   type Folder,
   fetchFolders,
@@ -15,6 +16,8 @@ export type UploadDialogProps = {
   maxUploadBytes: number;
   /** False when the deployment has no private artifacts. */
   privateArtifacts: boolean;
+  /** Who can see a new artifact unless the person chooses otherwise. */
+  defaultVisibility?: ArtifactVisibility;
   /** The folder open in the gallery, which a new artifact is filed in by default. */
   initialFolderId?: string | null;
   /** A guest uploads only into a team's folder, and cannot create one at the top level. */
@@ -40,6 +43,7 @@ const NEW_FOLDER = "new-folder";
 export function UploadDialog({
   maxUploadBytes,
   privateArtifacts,
+  defaultVisibility = "shared",
   initialFolderId = null,
   guest = false,
   onClose,
@@ -58,7 +62,7 @@ export function UploadDialog({
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const [folder, setFolder] = useState(initialFolderId ?? "");
   const [newFolderName, setNewFolderName] = useState("");
-  const [onlyMe, setOnlyMe] = useState(false);
+  const [onlyMe, setOnlyMe] = useState(privateArtifacts && defaultVisibility === "private");
   const [dragging, setDragging] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -121,9 +125,13 @@ export function UploadDialog({
     setExistingId(null);
     try {
       // A new version keeps the folder and visibility its artifact already has.
+      // A new artifact says what the toggle shows, whatever the deployment's default.
       const chosen = creating ? await newFolder() : target.artifactId ? "" : folder;
       const filing = chosen ? { folderId: chosen } : {};
-      const visibility = onlyMe && !target.artifactId ? { visibility: "private" as const } : {};
+      const visibility =
+        privateArtifacts && !target.artifactId
+          ? { visibility: onlyMe ? ("private" as const) : ("shared" as const) }
+          : {};
       const { artifact } = await uploadArtifact({
         file,
         title,

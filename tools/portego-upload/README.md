@@ -154,6 +154,7 @@ npx -y portego-upload upload report.portego.html --title "Weekly report"
 | `--allow-duplicate-title` | Creates a new artifact when another artifact already has the same title. |
 | `--folder-id ID` | Files the artifact in that folder. |
 | `--private` | Makes the artifact visible only to you. A deployment that does not allow private artifacts refuses the upload. |
+| `--shared` | Makes the artifact visible to everyone who signs in. Without `--private` or `--shared`, a new artifact gets the deployment's default, which is shared unless the deployment set `DEFAULT_VISIBILITY=private`. |
 
 An HTML file loads its images as `images/<name>` from an `images/` folder next
 to it. `finalize` and `upload` embed every SVG file and every other image of

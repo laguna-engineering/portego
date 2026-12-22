@@ -191,6 +191,8 @@ export type Session = {
   /** Optional features the deployment turned on. */
   features: {
     privateArtifacts: boolean;
+    /** Who can see a new artifact whose upload does not say. */
+    defaultVisibility: ArtifactVisibility;
     publicLinks: boolean;
     serviceAccounts?: boolean;
     teams?: boolean;

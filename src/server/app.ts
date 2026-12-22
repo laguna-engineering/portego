@@ -187,6 +187,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       limits: { maxUploadBytes: options.artifacts.maxUploadBytes },
       features: {
         privateArtifacts: options.artifacts.privateArtifacts,
+        defaultVisibility: options.artifacts.defaultVisibility,
         publicLinks: options.artifacts.publicLinks,
         serviceAccounts: options.serviceAccounts !== null,
         ...(teams && { teams: true }),

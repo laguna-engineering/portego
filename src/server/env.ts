@@ -51,6 +51,9 @@ const schema = z
       .enum(["true", "false"])
       .default("true")
       .transform((value) => value === "true"),
+    // Who can see a new artifact when its upload does not say. private needs
+    // PRIVATE_ARTIFACTS=true. A guest's artifact is always shared.
+    DEFAULT_VISIBILITY: z.enum(["shared", "private"]).default("shared"),
     // true lets an artifact's creator share it with anyone who has its link,
     // signed in or not. With it false, existing links stop working.
     PUBLIC_LINKS: z
@@ -132,6 +135,13 @@ const schema = z
         code: "custom",
         path: ["CONTENT_URL"],
         message: "must be a different host from APP_URL, or previews are not isolated",
+      });
+    }
+    if (env.DEFAULT_VISIBILITY === "private" && !env.PRIVATE_ARTIFACTS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["DEFAULT_VISIBILITY"],
+        message: "cannot be private while PRIVATE_ARTIFACTS=false",
       });
     }
     if (env.VARDA_GITHUB_WEBHOOK_SECRET && !env.VARDA_ACCOUNT) {

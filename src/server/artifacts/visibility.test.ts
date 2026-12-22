@@ -122,6 +122,69 @@ describe("changing visibility", () => {
   });
 });
 
+describe("a deployment that makes new artifacts private", () => {
+  let strict: TestServer;
+  let mine: string;
+  let theirs: string;
+
+  beforeEach(async () => {
+    strict = await createTestServer({ defaultVisibility: "private" });
+    mine = await strict.signIn();
+    theirs = await strict.signIn({
+      ...WORKSPACE_USER,
+      sub: "google-subject-2",
+      email: "other@acme.example",
+      name: "B Person",
+    });
+  });
+
+  afterEach(() => {
+    strict.cleanup();
+  });
+
+  async function strictUpload(fields: Record<string, string>) {
+    const form = new FormData();
+    form.set("file", htmlFile("<p>x</p>"));
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    const res = await strict.app.request("/api/artifacts", {
+      method: "POST",
+      headers: { cookie: mine, origin: TEST_BASE_URL },
+      body: form,
+    });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { artifact: { id: string; visibility: string } }).artifact;
+  }
+
+  function strictRequest(cookie: string, path: string) {
+    return strict.app.request(path, { headers: { cookie, origin: TEST_BASE_URL } });
+  }
+
+  test("tells the client, so its upload starts private", async () => {
+    const res = await strictRequest(mine, "/api/me");
+    await expect(res.json()).resolves.toMatchObject({
+      features: { privateArtifacts: true, defaultVisibility: "private" },
+    });
+  });
+
+  test("an upload that does not say is private", async () => {
+    const artifact = await strictUpload({ title: "Draft" });
+    expect(artifact.visibility).toBe("private");
+    expect((await strictRequest(theirs, `/api/artifacts/${artifact.id}`)).status).toBe(403);
+  });
+
+  test("an upload that says shared is shared", async () => {
+    const artifact = await strictUpload({ title: "Plan", visibility: "shared" });
+    expect(artifact.visibility).toBe("shared");
+    expect((await strictRequest(theirs, `/api/artifacts/${artifact.id}`)).status).toBe(200);
+  });
+
+  test("a new version that does not say keeps its artifact's visibility", async () => {
+    const shared = await strictUpload({ title: "Plan", visibility: "shared" });
+    const version = await strictUpload({ title: "Plan", artifactId: shared.id });
+    expect(version.visibility).toBe("shared");
+  });
+});
+
 describe("someone else's private artifact", () => {
   let id: string;
 
@@ -356,6 +419,20 @@ describe("turning private artifacts off", () => {
       privateArtifacts: false,
     });
   }
+
+  test("refuses to start with new artifacts private by default", () => {
+    expect(() =>
+      createArtifactService({
+        store: createArtifactStore({ database: server.database, dataDir: server.dataDir }),
+        markdownStore: createMarkdownStore({ database: server.database }),
+        commentStore: createCommentStore({ database: server.database }),
+        entryStore: createEntryStore({ database: server.database }),
+        searchStore: createSearchStore({ database: server.database }),
+        privateArtifacts: false,
+        defaultVisibility: "private",
+      }),
+    ).toThrow(/private by default/);
+  });
 
   test("refuses to start while private artifacts exist", async () => {
     const id = await upload("Plan", { visibility: "private" });

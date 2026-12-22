@@ -827,6 +827,28 @@ describe("with teams on", () => {
   });
 });
 
+describe("with teams on and new artifacts private by default", () => {
+  beforeEach(() =>
+    setUp(() =>
+      createTestServer({
+        teams: true,
+        defaultVisibility: "private",
+        admins: [ADMIN.email ?? ""],
+      }),
+    ),
+  );
+  afterEach(() => server.cleanup());
+
+  // A guest cannot have a private artifact, so the default would leave the
+  // team without a way to see or share what the guest uploaded.
+  test("a guest's new artifact is shared with the team, and a member's is private", async () => {
+    await upload(cookies.guest, { title: "Signed copy", folderId: contracts });
+    // The member's "Contract draft" and the admin's "Lunch menu" were uploaded private.
+    expect(await titles(cookies.member)).toEqual(["Contract draft", "Signed copy"]);
+    expect(await titles(cookies.guest)).toEqual(["Signed copy"]);
+  });
+});
+
 describe("admission with teams on", () => {
   beforeEach(() => setUp());
   afterEach(() => server.cleanup());

@@ -206,6 +206,12 @@ A tool that names someone else's private artifact refuses with `PRIVATE`, the
 same code the HTTP API uses. The caller is the token's user, so an agent sees
 what its user sees.
 
+An upload that gives no `visibility` creates a shared artifact, or a private
+one on a deployment with `DEFAULT_VISIBILITY=private`, and keeps a version's
+visibility. The description of `upload_artifact` says which, so an agent on a
+private-by-default deployment sets `shared` only when its user asks to share.
+Both upload tools return the `visibility` the artifact got.
+
 A deployment with `PRIVATE_ARTIFACTS=false` does not offer
 `set_artifact_visibility` or the `visibility` parameter of `upload_artifact`.
 The upload plugin keeps its `visibility` option and `--private` flag, and the
@@ -580,7 +586,7 @@ npx -y portego-upload upload report.portego.html --title "Weekly report" --markd
 
 `upload` also takes `--artifact-id` to add a version, `--allow-duplicate-title`
 to create an artifact whose title another one already has, `--folder-id`, and
-`--private`.
+`--private` or `--shared`.
 
 From a clone, `bun run tools/portego-upload/index.ts` takes the same commands.
 `bun run build:upload-tool` builds the file the package ships. A tag named

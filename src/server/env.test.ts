@@ -33,6 +33,15 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ PRIVATE_ARTIFACTS: "no" })).toThrow(/PRIVATE_ARTIFACTS/);
   });
 
+  test("shares a new artifact unless the deployment makes it private", () => {
+    expect(parseEnv({}).DEFAULT_VISIBILITY).toBe("shared");
+    expect(parseEnv({ DEFAULT_VISIBILITY: "private" }).DEFAULT_VISIBILITY).toBe("private");
+    expect(() => parseEnv({ DEFAULT_VISIBILITY: "hidden" })).toThrow(/DEFAULT_VISIBILITY/);
+    expect(() => parseEnv({ DEFAULT_VISIBILITY: "private", PRIVATE_ARTIFACTS: "false" })).toThrow(
+      /DEFAULT_VISIBILITY: cannot be private while PRIVATE_ARTIFACTS=false/,
+    );
+  });
+
   test("keeps public links off unless the deployment turns them on", () => {
     expect(parseEnv({}).PUBLIC_LINKS).toBe(false);
     expect(parseEnv({ PUBLIC_LINKS: "true" }).PUBLIC_LINKS).toBe(true);

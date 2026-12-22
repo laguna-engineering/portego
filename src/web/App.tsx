@@ -445,6 +445,7 @@ export function App() {
         <UploadDialog
           maxUploadBytes={session.limits.maxUploadBytes}
           privateArtifacts={session.features.privateArtifacts && !guest}
+          defaultVisibility={session.features.defaultVisibility}
           guest={guest}
           initialFolderId={
             route.name === "gallery" && route.folderId !== ROOT_FOLDER_ID ? route.folderId : null
