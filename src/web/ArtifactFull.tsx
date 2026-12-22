@@ -413,11 +413,14 @@ function ArtifactTitle({
   artifact,
   viewedVersion,
   onOpenFolder,
+  onShare,
   onShowVersions,
 }: {
   artifact: Artifact;
   viewedVersion: ArtifactVersion | null;
   onOpenFolder: (folderId: string) => void;
+  /** Null for a reader who cannot change who sees the artifact. */
+  onShare: (() => void) | null;
   onShowVersions: () => void;
 }) {
   return (
@@ -441,8 +444,21 @@ function ArtifactTitle({
           {artifact.status === "solved" ? <span className="badge solved">solved</span> : null}
           {artifact.archivedAt ? <span className="badge">archived</span> : null}
           {artifact.visibility === "private" ? <span className="badge">private</span> : null}
-          {artifact.publicLink ? <span className="badge">public link</span> : null}
         </h1>
+        {artifact.publicLink && onShare ? (
+          <button
+            type="button"
+            className="badge public-link"
+            aria-haspopup="dialog"
+            title="Share"
+            onClick={onShare}
+          >
+            public link
+          </button>
+        ) : null}
+        {artifact.publicLink && !onShare ? (
+          <span className="badge public-link">public link</span>
+        ) : null}
         {viewedVersion ? (
           <button
             type="button"
@@ -1038,6 +1054,7 @@ export function ArtifactFull({
         artifact={artifact}
         viewedVersion={viewedVersion}
         onOpenFolder={onOpenFolder}
+        onShare={publicLinks ? () => setOrganizing("share") : null}
         onShowVersions={showVersions}
       />
       <div className="full-actions">

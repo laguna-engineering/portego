@@ -130,6 +130,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     serviceAccounts: options.serviceAccounts,
     teams: options.teams ?? null,
   });
+  const shareUrl = (token: string) => `${appOrigin}/s/${token}`;
   const mcp = createMcpHandler({
     auth: options.auth,
     service: options.artifacts,
@@ -137,6 +138,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     trash: options.trash,
     resource: options.authConfig.mcp.resource,
     webUrl: (id) => `${appOrigin}/a/${encodeURIComponent(id)}`,
+    shareUrl,
     issueUploadTicket: createUploadTicketIssuer({ secret: options.signingSecret, appOrigin }),
     resolvePrincipal,
     feedback: options.feedback ?? null,
@@ -255,12 +257,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   app.route("/api/shared", sharedRoutes(options.artifacts, issuePreview, options.signingSecret));
   app.route(
     "/api/artifacts",
-    artifactRoutes(
-      options.artifacts,
-      issuePreview,
-      options.organization,
-      (token) => `${appOrigin}/s/${token}`,
-    ),
+    artifactRoutes(options.artifacts, issuePreview, options.organization, shareUrl),
   );
 
   // Every failure leaves through the same shape, including one nobody planned

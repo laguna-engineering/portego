@@ -201,13 +201,24 @@ export function artifactRoutes(
 
   // The link is a secret, so it is read only from here, never from a listing.
   routes.get("/:id/link", (c) => {
-    const token = service.shareToken(c.req.param("id"), currentUser(c).id);
-    return c.json({ url: token === null ? null : shareUrl(token) });
+    const id = c.req.param("id");
+    const actorId = currentUser(c).id;
+    const token = service.shareToken(id, actorId);
+    return c.json({
+      url: token === null ? null : shareUrl(token),
+      canMakeReadOnly: service.canMakeLinkReadOnly(id, actorId),
+    });
   });
 
-  routes.post("/:id/link", (c) => {
+  routes.post("/:id/link", async (c) => {
+    // The body is optional: clients that predate `readOnly` send none.
+    const body = (await c.req.text()) === "" ? {} : await readJson(c);
+    if (body.readOnly !== undefined && typeof body.readOnly !== "boolean") {
+      throw new ServiceError("INVALID_INPUT", "readOnly must be true or false.");
+    }
     const { artifact, token } = service.createShareLink(c.req.param("id"), currentUser(c).id, {
       inApp: true,
+      readOnly: body.readOnly === true,
     });
     return c.json({ artifact, url: shareUrl(token) });
   });
@@ -530,6 +541,7 @@ export function sharedRoutes(
         creator: { name: artifact.creator.name },
         updatedAt: artifact.updatedAt,
       },
+      readOnly: artifact.publicLinkReadOnly,
       preview: {
         url: preview.url,
         expiresAt: preview.expiresAt,

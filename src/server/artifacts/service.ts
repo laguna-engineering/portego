@@ -75,13 +75,15 @@ export const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** What a client is allowed to see. The storage key stays on the server. */
 export type ArtifactSummary = Omit<
   Artifact,
-  "storageKey" | "createdBy" | "createdByName" | "createdByEmail" | "shareToken"
+  "storageKey" | "createdBy" | "createdByName" | "createdByEmail" | "shareToken" | "shareReadOnly"
 > &
   ArtifactOrganization & {
     /** Who uploaded it. A name, because a card shows a person and not an id. Null email for a guest. */
     creator: { id: string; name: string; email: string | null };
     /** Whether anyone with its public link can open it. The link itself is read from its own route. */
     publicLink: boolean;
+    /** Whether that link refuses entries. False without a link. */
+    publicLinkReadOnly: boolean;
   };
 
 /** A summary in a list, with what the viewer has seen of it. */
@@ -314,15 +316,19 @@ export type ArtifactService = {
   setVisibility: (id: string, visibility: unknown, actorId: string) => ArtifactSummary;
   /** The secret in the public link, for anyone who can see the artifact. Null when there is no working link. */
   shareToken: (id: string, actorId: string) => string | null;
+  /** True for the person who made the link, while it still takes entries. */
+  canMakeLinkReadOnly: (id: string, actorId: string) => boolean;
   /**
    * Gives the artifact a public link, or keeps the one it has. Anyone who can
    * see a shared artifact may. A private one is its creator's alone, and
-   * becomes shared with everyone signed in.
+   * becomes shared with everyone signed in. `readOnly` makes a new link refuse
+   * entries, or the existing one if the actor made it. A read-only link never
+   * takes entries again, because it may be posted where anyone can find it.
    */
   createShareLink: (
     id: string,
     actorId: string,
-    options?: { inApp?: boolean },
+    options?: { inApp?: boolean; readOnly?: boolean },
   ) => { artifact: ArtifactSummary; token: string };
   /** Removes the public link. The artifact stays shared with everyone signed in. */
   revokeShareLink: (id: string, actorId: string, options?: { inApp?: boolean }) => ArtifactSummary;
@@ -432,16 +438,19 @@ function toSummary(
   const {
     storageKey: _hidden,
     shareToken,
+    shareReadOnly,
     createdBy,
     createdByName,
     createdByEmail,
     ...summary
   } = artifact;
   const folder = organization?.folder ?? null;
+  const publicLink = publicLinks && shareToken !== null && artifact.archivedAt === null;
   return {
     ...summary,
     creator: { id: createdBy, name: createdByName, email: reader?.guest ? null : createdByEmail },
-    publicLink: publicLinks && shareToken !== null && artifact.archivedAt === null,
+    publicLink,
+    publicLinkReadOnly: publicLink && shareReadOnly,
     folder: folder && reader ? withReadableParent(folder, reader) : folder,
     tags: organization?.tags ?? [],
   };
@@ -753,10 +762,20 @@ export function createArtifactService(options: {
       );
   };
 
+  const madeLink = (artifact: Artifact, actorId: string) =>
+    (store.linkMaker(artifact.id) ?? artifact.createdBy) === actorId;
+
+  const refuseReadOnlyLink = (artifact: Artifact) => {
+    if (artifact.shareReadOnly) {
+      throw new ServiceError("FORBIDDEN", "This link is read-only.");
+    }
+  };
+
   /** The linked artifact, and the guest's author id once their token is checked against it. */
   const guestWrite = (shareToken: string, guest: Guest, key: string) => {
     const artifact = store.getByShareToken(shareToken);
     const shared = sharedArtifactOf(artifact);
+    refuseReadOnlyLink(shared);
     if (shared.id !== guest.artifactId) {
       throw new ServiceError("UNAUTHENTICATED", "Give your name again to add to this artifact.");
     }
@@ -1111,6 +1130,17 @@ export function createArtifactService(options: {
       return publicLinks ? artifact.shareToken : null;
     },
 
+    canMakeLinkReadOnly(id, actorId) {
+      const { artifact, reader } = open(id, { userId: actorId });
+      return (
+        publicLinks &&
+        !reader.guest &&
+        artifact.shareToken !== null &&
+        !artifact.shareReadOnly &&
+        madeLink(artifact, actorId)
+      );
+    },
+
     // A private artifact is visible only to its creator, so only they get past
     // `visible` to share it.
     createShareLink(id, actorId, options = {}) {
@@ -1121,12 +1151,26 @@ export function createArtifactService(options: {
       const { reader } = opened;
       refuseGuestLinks(reader);
       let { artifact } = opened;
+      if (
+        options.readOnly &&
+        artifact.shareToken !== null &&
+        !artifact.shareReadOnly &&
+        !madeLink(artifact, actorId)
+      ) {
+        throw new ServiceError(
+          "FORBIDDEN",
+          "Someone else made this artifact's public link, and only they can make it read-only. " +
+            "Revoke it to make a new one.",
+        );
+      }
       if (artifact.visibility === "private") {
         artifact = store.setVisibility(id, "shared") ?? artifact;
       }
       const token = artifact.shareToken ?? randomBytes(24).toString("base64url");
-      if (artifact.shareToken === null) {
-        artifact = store.setShareToken(id, token, actorId, options) ?? artifact;
+      const readOnly =
+        options.readOnly === true || (artifact.shareToken !== null && artifact.shareReadOnly);
+      if (artifact.shareToken === null || readOnly !== artifact.shareReadOnly) {
+        artifact = store.setShareToken(id, token, actorId, { ...options, readOnly }) ?? artifact;
       }
       publish({ type: "artifact.changed", id });
       return { artifact: summary(artifact, reader), token };
@@ -1151,6 +1195,7 @@ export function createArtifactService(options: {
 
     startGuest(shareToken, name) {
       const artifact = sharedArtifactOf(store.getByShareToken(shareToken));
+      refuseReadOnlyLink(artifact);
       const checked = typeof name === "string" ? name.trim() : "";
       if (
         checked === "" ||

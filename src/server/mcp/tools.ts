@@ -36,6 +36,8 @@ export type ToolContext = {
   userId: string;
   /** Where a person can open the artifact. */
   webUrl: (artifactId: string) => string;
+  /** Where anyone can open the artifact with its public link's token. */
+  shareUrl: (token: string) => string;
   /** Scopes the access token carries. Writing needs more than reading. */
   scopes: Set<string>;
   /** Mints the capability that lets a client send a file without this transport. */
@@ -215,6 +217,7 @@ export function registerArtifactTools(server: McpServer, context: ToolContext): 
   registerArtifactDetailTools(server, context, viewer);
   registerUploadTools(server, context, privateArtifacts);
   registerStatusTools(server, context, privateArtifacts);
+  if (context.service.publicLinks) registerLinkTools(server, context, privateArtifacts);
   registerCommentTools(server, context, viewer);
   registerEntryTools(server, context, viewer);
   registerFolderTools(server, context);
@@ -723,6 +726,40 @@ function registerStatusTools(
       },
     );
   }
+}
+
+function registerLinkTools(
+  server: McpServer,
+  context: ToolContext,
+  privateArtifacts: boolean,
+): void {
+  server.registerTool(
+    "create_public_link",
+    {
+      title: "Create a read-only public link",
+      description:
+        "Give an artifact a public link and return its URL. Anyone with the URL can read the " +
+        "artifact's current version and its entries with their authors' names, now and after " +
+        "later uploads, without signing in. They cannot add entries. An artifact that already " +
+        "has a link keeps its URL, and that link becomes read-only for good. When someone else " +
+        "made a link that takes entries, the call is refused. " +
+        (privateArtifacts ? "A private artifact becomes shared with everyone signed in. " : "") +
+        "Use it only when the user asks to make the artifact public.",
+      inputSchema: { id: z.string().describe("The artifact id.") },
+      outputSchema: { id: z.string(), url: z.string() },
+    },
+    async ({ id }) => {
+      requireWriteScope(context, "not make them public");
+      try {
+        const { artifact, token } = context.service.createShareLink(id, context.userId, {
+          readOnly: true,
+        });
+        return asJson({ id: artifact.id, url: context.shareUrl(token) });
+      } catch (error) {
+        return refuse(error);
+      }
+    },
+  );
 }
 
 function registerCommentTools(server: McpServer, context: ToolContext, viewer: Viewer): void {

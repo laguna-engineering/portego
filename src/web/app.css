@@ -909,7 +909,8 @@ label {
   color: var(--ink-muted);
 }
 
-.badge.change {
+.badge.change,
+.badge.public-link {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
@@ -919,6 +920,15 @@ label {
 .badge.unread {
   border-color: color-mix(in oklab, var(--accent) 60%, transparent);
   color: var(--accent);
+}
+
+.badge.public-link {
+  position: relative;
+  flex: none;
+}
+
+button.badge.public-link:hover {
+  background: color-mix(in oklab, var(--accent) 85%, var(--ink));
 }
 
 .card-title .badge {
@@ -2573,6 +2583,13 @@ button.danger {
     order: 2;
   }
 
+  /* A larger area to touch. It stops short of the creator's link below. */
+  button.badge.public-link::after {
+    content: "";
+    position: absolute;
+    inset: -0.9rem -0.4rem -0.2rem;
+  }
+
   .full-title h1 {
     font-size: 1rem;
   }
@@ -3268,14 +3285,37 @@ button.danger {
   gap: 0.4rem;
 }
 
+.share-link-url {
+  position: relative;
+}
+
 .share-link input {
   width: 100%;
+  padding-right: 2.6rem;
   font-size: 0.8rem;
+  text-overflow: ellipsis;
+}
+
+.share-link-url .icon-button {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  transform: translateY(-50%);
+  padding: 0.25rem 0.4rem;
+  border-color: transparent;
+}
+
+.share-link .hint strong {
+  color: var(--accent);
 }
 
 .share-link-actions {
   display: flex;
   gap: 0.4rem;
+}
+
+.share-link-actions button {
+  font-size: 0.85rem;
 }
 
 /* Opens toward the gallery, away from the folder tree. */

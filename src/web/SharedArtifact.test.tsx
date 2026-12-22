@@ -20,7 +20,7 @@ const SHARED = {
 type Sent = { method: string; path: string; authorization: string | null; body: unknown };
 
 /** Answers the public link's routes and records every write. */
-function stubShared(): Sent[] {
+function stubShared(shared: object = SHARED): Sent[] {
   const sent: Sent[] = [];
   stubFetch((path, init) => {
     const method = init?.method ?? "GET";
@@ -38,7 +38,7 @@ function stubShared(): Sent[] {
     if (path.includes("/entries")) {
       return method === "GET" ? { body: { entries: [], schema: null } } : { body: { entry: {} } };
     }
-    return { body: SHARED };
+    return { body: shared };
   });
   return sent;
 }
@@ -154,6 +154,30 @@ describe("an artifact opened with its public link", () => {
         body: null,
       },
     ]);
+  });
+
+  test("takes no entries on a read-only link, even from a reader who gave a name before", async () => {
+    window.localStorage.setItem(`portego-guest:${TOKEN}`, JSON.stringify(GUEST));
+    const sent = stubShared({ ...SHARED, readOnly: true });
+    render(<SharedArtifact token={TOKEN} />);
+    const frame = (await screen.findByTitle("Preview of Team lunch")) as HTMLIFrameElement;
+    const posted: unknown[] = [];
+    (frame.contentWindow as Window).postMessage = ((message: unknown) => {
+      posted.push(message);
+    }) as Window["postMessage"];
+
+    await sendFromFrame(frame, { type: "ready" });
+    expect(posted).toContainEqual({
+      portego: 1,
+      type: "entries",
+      entries: [],
+      viewerId: null,
+      readOnly: true,
+    });
+    await sendFromFrame(frame, { type: "set", key: "rsvp", value: "yes" });
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.queryByText("Adding as Dana.")).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   test("ignores a write the reader did not click for", async () => {

@@ -49,6 +49,7 @@ export function ArtifactCard({
     archivedAt: card.archived ? created : null,
     visibility: card.private ? "private" : "shared",
     publicLink: Boolean(card.publicLink),
+    publicLinkReadOnly: false,
     versionCount: card.versionCount ?? 1,
     currentVersionId: `${card.id}-v`,
     folder: null,
