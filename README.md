@@ -69,9 +69,10 @@ text, which is also what agents read. See
 
 The Share control sets who can see an artifact: only its creator, everyone
 who can sign in, or anyone with its link. A public link opens without
-signing in, and a visitor gives a name before adding entries. Revoking a link
-stops it, and a new link is a different one. `PRIVATE_ARTIFACTS` and
-`PUBLIC_LINKS` turn these on or off for a deployment.
+signing in, and a visitor gives a name before adding entries. A link can be
+made read-only, so visitors add nothing. Revoking a link stops it, and a new
+link is a different one. `PRIVATE_ARTIFACTS` and `PUBLIC_LINKS` turn these on
+or off for a deployment.
 
 ![The Share popover with a public link](docs/images/share.jpg)
 

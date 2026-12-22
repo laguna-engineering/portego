@@ -7,7 +7,7 @@ import {
   revokeShareLink,
   setArtifactVisibility,
 } from "./api.ts";
-import { TickIcon } from "./Icons.tsx";
+import { CopyIcon, TickIcon } from "./Icons.tsx";
 
 type Audience = "private" | "shared" | "link";
 
@@ -44,6 +44,7 @@ export function SharePopover({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [canMakeReadOnly, setCanMakeReadOnly] = useState(false);
   const [copied, setCopied] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -70,12 +71,15 @@ export function SharePopover({
   useEffect(() => {
     if (!artifact.publicLink) {
       setUrl(null);
+      setCanMakeReadOnly(false);
       return;
     }
     let active = true;
     fetchShareLink(artifact.id)
       .then((link) => {
-        if (active) setUrl(link);
+        if (!active) return;
+        setUrl(link.url);
+        setCanMakeReadOnly(link.canMakeReadOnly);
       })
       .catch(() => {
         if (active) setProblem("Could not load the link.");
@@ -155,26 +159,61 @@ export function SharePopover({
         </div>
         {current === "link" ? (
           <div className="share-link">
-            <input
-              type="text"
-              readOnly
-              aria-label="Public link"
-              value={url ?? ""}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <div className="share-link-actions">
-              <button type="button" disabled={!url} onClick={() => void copy()}>
-                {copied ? "Link copied" : "Copy link"}
-              </button>
+            <div className="share-link-url">
+              <input
+                type="text"
+                readOnly
+                aria-label="Public link"
+                value={url ?? ""}
+                onFocus={(event) => event.currentTarget.select()}
+              />
               <button
                 type="button"
+                className="icon-button icon-only"
+                disabled={!url}
+                onClick={() => void copy()}
+              >
+                {copied ? <TickIcon /> : <CopyIcon />}
+                <span>{copied ? "Link copied" : "Copy link"}</span>
+              </button>
+            </div>
+            <p className="hint">
+              {artifact.publicLinkReadOnly ? (
+                <>
+                  <strong>Read-only:</strong> people without access to the artifact can view it, not
+                  add entries.
+                </>
+              ) : (
+                "People with the link can add entries under a name they give."
+              )}
+            </p>
+            <div className="share-link-actions">
+              {canMakeReadOnly && !artifact.publicLinkReadOnly ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      async () => (await createShareLink(artifact.id, { readOnly: true })).artifact,
+                    )
+                  }
+                >
+                  Make read-only
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="danger"
                 disabled={busy}
                 onClick={() => void run(() => revokeShareLink(artifact.id))}
               >
                 Revoke link
               </button>
             </div>
-            <p className="hint">Revoking stops this link working. A new link is a different one.</p>
+            <p className="hint">
+              Revoking stops this link working. A new link has a different address
+              {artifact.publicLinkReadOnly ? " and can take entries" : ""}.
+            </p>
           </div>
         ) : null}
         {problem ? <p role="alert">{problem}</p> : null}

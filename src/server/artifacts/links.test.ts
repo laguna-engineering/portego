@@ -134,7 +134,7 @@ describe("public links", () => {
     const made = await request(other, `/api/artifacts/${id}/link`, { method: "POST" });
     expect(made.status).toBe(200);
     const { url } = (await made.json()) as { url: string };
-    expect(await (await request(owner, `/api/artifacts/${id}/link`)).json()).toEqual({ url });
+    expect(await (await request(owner, `/api/artifacts/${id}/link`)).json()).toMatchObject({ url });
 
     const revoked = await request(other, `/api/artifacts/${id}/link`, { method: "DELETE" });
     expect(await revoked.json()).toMatchObject({
@@ -143,6 +143,35 @@ describe("public links", () => {
     // Colleagues read the link from its route, never from a listing.
     const listed = await request(other, "/api/artifacts");
     expect(JSON.stringify(await listed.json())).not.toContain("shareToken");
+  });
+
+  test("become read-only only at the request of the person who made them", async () => {
+    await start();
+    const id = await upload();
+    const path = `/api/artifacts/${id}/link`;
+    const makeReadOnly = (cookie: string) =>
+      request(cookie, path, { method: "POST", body: { readOnly: true } });
+    const offered = async (cookie: string) =>
+      ((await (await request(cookie, path)).json()) as { canMakeReadOnly: boolean })
+        .canMakeReadOnly;
+
+    // B Person makes the link, so not even the artifact's creator may change it.
+    await request(other, path, { method: "POST" });
+    expect(await offered(owner)).toBe(false);
+    expect((await makeReadOnly(owner)).status).toBe(403);
+    const unchanged = await request(owner, `/api/artifacts/${id}`);
+    expect(await unchanged.json()).toMatchObject({ artifact: { publicLinkReadOnly: false } });
+
+    // Revoking stays open to everyone, and the next link belongs to whoever makes it.
+    await request(owner, path, { method: "DELETE" });
+    await request(owner, path, { method: "POST" });
+    expect(await offered(other)).toBe(false);
+    expect((await makeReadOnly(other)).status).toBe(403);
+    expect(await offered(owner)).toBe(true);
+    expect((await makeReadOnly(owner)).status).toBe(200);
+    expect(await offered(owner)).toBe(false);
+    // Asking for what the link already is changes nothing, so anyone may.
+    expect((await makeReadOnly(other)).status).toBe(200);
   });
 
   test("leave a private artifact's link to its creator", async () => {
@@ -205,7 +234,7 @@ describe("public links", () => {
     expect((await anonymous(`/api/shared/${token}`)).status).toBe(404);
     expect((await server.app.request(preview.url)).status).toBe(404);
     const link = await request(owner, `/api/artifacts/${id}/link`);
-    expect(await link.json()).toEqual({ url: null });
+    expect(await link.json()).toEqual({ url: null, canMakeReadOnly: false });
 
     // A new link is a new secret, so the revoked one stays dead.
     expect(await createLink(id)).not.toBe(token);

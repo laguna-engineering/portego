@@ -317,6 +317,65 @@ describe("actions", () => {
       expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/api/artifacts/artifact-1/link" });
     });
 
+    test("makes a link read-only, and then offers no way back", async () => {
+      const bodies: unknown[] = [];
+      stubFetch((path, init) => {
+        if (!path.endsWith("/link")) return answer(path);
+        if (init?.method !== "POST") return { body: { url: LINK, canMakeReadOnly: true } };
+        const body = JSON.parse(String(init.body)) as { readOnly?: boolean };
+        bodies.push(body);
+        const publicLinkReadOnly = body.readOnly === true;
+        return {
+          body: { artifact: artifact({ publicLink: true, publicLinkReadOnly }), url: LINK },
+        };
+      });
+      renderFull({ publicLinks: true });
+
+      await userEvent.click((await openMore()).getByRole("button", { name: "Share" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Share" }));
+      await userEvent.click(dialog.getByRole("button", { name: /Anyone with the link/ }));
+      await userEvent.click(await dialog.findByRole("button", { name: "Make read-only" }));
+      expect(await dialog.findByText(/^Read-only:/)).toBeDefined();
+      expect(dialog.queryByRole("button", { name: "Make read-only" })).toBeNull();
+      expect(bodies).toEqual([{}, { readOnly: true }]);
+    });
+
+    test("opens Share from the public link pill, which is only a label for a guest", async () => {
+      stubFetch((path) => {
+        if (path.endsWith("/link")) return { body: { url: LINK, canMakeReadOnly: false } };
+        if (path === "/api/artifacts/artifact-1") {
+          return { body: { artifact: artifact({ publicLink: true }) } };
+        }
+        return answer(path);
+      });
+      const member = renderFull({ publicLinks: true });
+      await userEvent.click(await screen.findByRole("button", { name: "public link" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Share" }));
+      expect(await dialog.findByDisplayValue(LINK)).toBeDefined();
+      member.unmount();
+
+      renderFull({ publicLinks: false });
+      expect(await screen.findByText("public link")).toBeDefined();
+      expect(screen.queryByRole("button", { name: "public link" })).toBeNull();
+    });
+
+    test("lets someone who did not make the link revoke it, but not make it read-only", async () => {
+      stubFetch((path) => {
+        if (path.endsWith("/link")) return { body: { url: LINK, canMakeReadOnly: false } };
+        if (path === "/api/artifacts/artifact-1") {
+          return { body: { artifact: artifact({ publicLink: true }) } };
+        }
+        return answer(path);
+      });
+      renderFull({ publicLinks: true, currentUserId: "user-2" });
+
+      await userEvent.click((await openMore()).getByRole("button", { name: "Share" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Share" }));
+      expect(await dialog.findByDisplayValue(LINK)).toBeDefined();
+      expect(dialog.getByRole("button", { name: "Revoke link" })).toBeDefined();
+      expect(dialog.queryByRole("button", { name: "Make read-only" })).toBeNull();
+    });
+
     test("offers Only me only where private artifacts are allowed", async () => {
       stubFetch(answer);
       renderFull({ publicLinks: true, privateArtifacts: false });

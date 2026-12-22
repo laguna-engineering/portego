@@ -45,6 +45,8 @@ export type Artifact = {
   visibility: ArtifactVisibility;
   /** The secret in the artifact's public link. Null when it has none. A private artifact has none. */
   shareToken: string | null;
+  /** Whether the public link refuses entries. Means nothing without a `shareToken`. */
+  shareReadOnly: boolean;
   folderId: string | null;
   /** How many versions exist. The current one is the highest numbered. */
   versionCount: number;
@@ -240,6 +242,7 @@ type Row = {
   archivedBy: string | null;
   visibility: ArtifactVisibility;
   shareToken: string | null;
+  shareReadOnly: number;
   folderId: string | null;
   trashedAt: number | null;
   trashedBy: string | null;
@@ -285,6 +288,7 @@ function toArtifact({ trashedAt: _at, trashedBy: _by, trashBatch: _batch, ...row
     updatedAt: new Date(row.updatedAt),
     statusChangedAt: row.statusChangedAt === null ? null : new Date(row.statusChangedAt),
     archivedAt: row.archivedAt === null ? null : new Date(row.archivedAt),
+    shareReadOnly: row.shareReadOnly === 1,
   };
 }
 
@@ -379,9 +383,11 @@ export type ArtifactStore = {
     id: string,
     token: string | null,
     actorId: string,
-    options?: { inApp?: boolean },
+    options?: { inApp?: boolean; readOnly?: boolean },
   ) => Artifact | null;
   getByShareToken: (token: string) => Artifact | null;
+  /** Who made the artifact's latest public link. Null for a link older than the record of who did. */
+  linkMaker: (id: string) => string | null;
   countPrivate: () => number;
   list: (options: ListOptions) => ListResult;
   /** Null when the artifact does not exist or is in the trash, as in every read below. */
@@ -747,8 +753,10 @@ export function createArtifactStore(options: {
       database.transaction(() => {
         const before = get(id);
         database
-          .query("update artifacts set shareToken = ?, updatedAt = ? where id = ?")
-          .run(token, now, id);
+          .query(
+            "update artifacts set shareToken = ?, shareReadOnly = ?, updatedAt = ? where id = ?",
+          )
+          .run(token, options.readOnly ? 1 : 0, now, id);
         if (before && (before.shareToken === null) !== (token === null)) {
           database
             .query(
@@ -773,6 +781,16 @@ export function createArtifactStore(options: {
         .query(`${SELECT_ARTIFACT} where artifacts.shareToken = ? and artifacts.trashedAt is null`)
         .get(token) as Row | null;
       return row ? toArtifact(row) : null;
+    },
+
+    linkMaker(id) {
+      const row = database
+        .query(
+          `select actorId from artifactLinkChanges where artifactId = ? and change = 'created'
+           order by createdAt desc, id desc limit 1`,
+        )
+        .get(id) as { actorId: string } | null;
+      return row?.actorId ?? null;
     },
 
     countPrivate() {

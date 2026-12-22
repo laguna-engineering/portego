@@ -32,6 +32,7 @@ The bridge that Portego adds to every preview gives the page:
 | --- | --- |
 | `window.portego.entries` | Every entry on the artifact: `{ key, value, authorId, author, updatedAt }`. `author` is a name; `authorId` is an opaque id that tells two people with one name apart. No email reaches the page. |
 | `window.portego.viewerId` | The reader's `authorId`, set before each `portego:entries` event. It is null for someone on a public link who has not given a name yet. The page has no storage, so this is how it finds the reader's own entries after a reload. |
+| `window.portego.readOnly` | Set before each `portego:entries` event. True on a read-only public link, where `set` and `clear` do nothing. Hide the controls that call them. |
 | `window.portego.varda` | Set before each `portego:entries` event. `{ account, connected }` when the artifact's changes reach the [Varda integration](varda-integration.md#what-a-page-sees): `account` is Varda's `authorId`, and `connected` is true while Varda's listener holds its stream open. Null otherwise. Absent before the first event. |
 | `portego:entries` event on `window` | Fired with the same list in `event.detail` when the page loads, after every change, by anyone, and when Varda's listener connects or goes away. |
 | `window.portego.set(key, value)` | Asks to set the reader's value for `key`. |
@@ -197,7 +198,8 @@ see [api.md](api.md#public-links). A guest's entry has the same limits and
 schema checks. Its author is `{ id: "guest:…", name, email: null, guest: true }`.
 A guest who gives a name again is a new author, so the per-person limits apply
 to each name. A per-link limit on new guests and on guest writes, and the
-artifact's total size, hold back the rest. Guest writes never notify.
+artifact's total size, hold back the rest. Guest writes never notify. A
+read-only link shows the entries and takes none.
 
 ## MCP
 

@@ -41,6 +41,8 @@ export type Artifact = {
   visibility: ArtifactVisibility;
   /** Whether anyone with its public link can open it. */
   publicLink: boolean;
+  /** Whether that link refuses entries. */
+  publicLinkReadOnly: boolean;
   versionCount: number;
   currentVersionId: string;
   /** Null when the artifact is unfiled. */
@@ -397,16 +399,26 @@ export function setArtifactVisibility(
   }).then((body) => body.artifact);
 }
 
-/** The artifact's public link, for its creator. Null when it has none. */
-export function fetchShareLink(id: string): Promise<string | null> {
-  return request<{ url: string | null }>(`/api/artifacts/${encodeURIComponent(id)}/link`).then(
-    (body) => body.url,
-  );
+/** `url` is null without a link. Only the person who made the link can make it read-only. */
+export type ShareLink = { url: string | null; canMakeReadOnly: boolean };
+
+export function fetchShareLink(id: string): Promise<ShareLink> {
+  return request(`/api/artifacts/${encodeURIComponent(id)}/link`);
 }
 
-/** Keeps the link the artifact has. Shares a private artifact with everyone signed in. */
-export function createShareLink(id: string): Promise<{ artifact: Artifact; url: string }> {
-  return request(`/api/artifacts/${encodeURIComponent(id)}/link`, { method: "POST" });
+/**
+ * Keeps the link the artifact has, and with `readOnly` stops it taking entries.
+ * Shares a private artifact with everyone signed in.
+ */
+export function createShareLink(
+  id: string,
+  options: { readOnly?: boolean } = {},
+): Promise<{ artifact: Artifact; url: string }> {
+  return request(`/api/artifacts/${encodeURIComponent(id)}/link`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(options),
+  });
 }
 
 export function revokeShareLink(id: string): Promise<Artifact> {
@@ -425,6 +437,8 @@ export type SharedArtifact = {
     creator: { name: string };
     updatedAt: string;
   };
+  /** The link takes no entries. */
+  readOnly: boolean;
   preview: Preview;
 };
 

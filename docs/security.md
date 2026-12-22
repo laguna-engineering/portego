@@ -258,6 +258,13 @@ version.
   The creator is notified when someone else does. Listings and search never
   carry the link, only that one exists. With `TEAMS=true`, a guest cannot make
   or revoke one, and a folder's first team revokes the links under it.
+- A read-only link takes no entries. The server refuses them, also from a guest
+  token issued before the link became read-only. No request makes the link
+  writable again, so its URL can be posted in public. Only the
+  person who made a link can make it read-only. Entries guests added before stay, and later versions and entries
+  show through the link.
+- An agent with the `artifacts:write` scope can make a read-only link with
+  `create_public_link`. No tool makes a link that takes entries.
 - The page served for `/s/*` sends `Referrer-Policy: no-referrer`, so a link
   followed from it does not carry the token to another site.
 - The page for a working link carries the artifact's title and description in

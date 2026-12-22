@@ -634,6 +634,13 @@ export const migrations: readonly Migration[] = [
       create index artifactTrashChanges_created_at on artifactTrashChanges (createdAt);
     `,
   },
+  {
+    // Links made before this keep taking entries.
+    id: "032-read-only-links",
+    sql: `
+      alter table artifacts add column shareReadOnly integer not null default 0;
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

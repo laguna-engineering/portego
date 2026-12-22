@@ -399,15 +399,22 @@ Making an artifact private also revokes its public link.
 
 A deployment with `PUBLIC_LINKS=true` lets anyone who can see an artifact give
 it a public link, `<APP_URL>/s/<token>`. Only its creator can see a private
-artifact, so only they can share one this way. The token is 192 random bits. Anyone
-with the link can open the artifact's current version and add entries,
-without signing in. Everyone signed in still sees the artifact as before.
+artifact, so only they can share one this way. The token is 192 random bits.
+Anyone with the link can open the artifact's current version without signing in
+and, unless the link is read-only, add entries. Everyone signed in still sees
+the artifact as before.
 
 - `POST /api/artifacts/:id/link` returns `{ artifact, url }`. It makes a
-  private artifact shared. Asking again returns the same link.
-- `GET /api/artifacts/:id/link` returns `{ url }`, which is `null` when there
-  is no link. The link appears nowhere else: listings, search, and the
-  artifact itself carry only `publicLink: true`.
+  private artifact shared. Asking again returns the same link. The JSON body is
+  optional: `{ "readOnly": true }` makes a new link refuse entries, and the
+  existing one too if the caller made it. For someone else's link that takes
+  entries, it answers `FORBIDDEN`. A read-only link never takes entries again, whatever a later request
+  sends. To let people add entries, revoke it and make a new link. An
+  artifact's `publicLinkReadOnly` says which kind it has.
+- `GET /api/artifacts/:id/link` returns `{ url, canMakeReadOnly }`. `url` is
+  `null` when there is no link. `canMakeReadOnly` is true for the person who
+  made a link that takes entries. The link appears nowhere else: listings, search, and the
+  artifact itself carry only `publicLink` and `publicLinkReadOnly`.
 - `DELETE /api/artifacts/:id/link` returns `{ artifact }`. The artifact stays
   shared with everyone signed in. A link made after that is a new one.
 
@@ -417,7 +424,7 @@ company can read what they made.
 
 The public routes take the token from the path and need no session:
 
-- `GET /api/shared/:token` returns `{ artifact, preview }`. `artifact` holds
+- `GET /api/shared/:token` returns `{ artifact, readOnly, preview }`. `artifact` holds
   the title, description, creator's name, and `updatedAt`, and nothing else.
   `preview` is a preview URL for the current version, with `fromMarkdown` as
   above. A signed-in caller
@@ -429,6 +436,8 @@ The public routes take the token from the path and need no session:
   carry an `id` and a `name`, never an email.
 - `PUT` and `DELETE /api/shared/:token/entries` work as the member routes do,
   for the guest the token names.
+- On a read-only link, the `guest` route and both writes answer `FORBIDDEN`,
+  also for a guest who gave a name before the link became read-only.
 
 A revoked link, an unknown one, an archived or private artifact, and a
 deployment with public links off all answer `NOT_FOUND`. A preview opened
