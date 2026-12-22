@@ -177,6 +177,52 @@ describe("the whole flow in a browser", () => {
     await context.close();
   });
 
+  test("widens the folders panel by dragging its edge, and keeps the width", async () => {
+    const context = await app.signedIn();
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(app.server.origin);
+
+    const nav = page.getByRole("navigation", { name: "Folders and tags" });
+    const list = page.locator("ul.library-folders").first();
+    const handle = page.getByRole("separator", { name: "Resize folders" });
+    await list.waitFor();
+    const widths = async () => ({
+      nav: (await nav.boundingBox())?.width ?? 0,
+      list: (await list.boundingBox())?.width ?? 0,
+    });
+    const before = await widths();
+    const edge = await handle.boundingBox();
+    if (!edge) throw new Error("The resize handle has no box");
+
+    const x = edge.x + edge.width / 2;
+    await page.mouse.move(x, edge.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, edge.y + 40);
+    await page.mouse.move(x + 120, edge.y + 40);
+    await page.mouse.up();
+
+    const after = await widths();
+    expect(after.nav - before.nav).toBeCloseTo(120, 0);
+    // The rows get the added room, so longer names fit.
+    expect(after.list - before.list).toBeCloseTo(120, 0);
+
+    await page.reload();
+    await list.waitFor();
+    expect((await widths()).nav).toBeCloseTo(after.nav, 0);
+
+    // A narrower window keeps half of its width for the gallery.
+    await page.setViewportSize({ width: 700, height: 900 });
+    await page.waitForFunction(
+      () => (document.querySelector("nav.library")?.getBoundingClientRect().width ?? 999) <= 350,
+    );
+
+    await page.setViewportSize({ width: 400, height: 900 });
+    await handle.waitFor({ state: "hidden" });
+
+    await context.close();
+  });
+
   test("deletes a folder, takes it back with Undo, and restores it from the trash", async () => {
     const filed = await uploadArtifact(app, {
       title: "Filed in Drafts",

@@ -1588,8 +1588,10 @@ button.danger {
    content keeps its width while the column narrows, so text does not rewrap
    during the slide. */
 .library {
+  --library-open-width: clamp(200px, var(--library-width, 18rem), max(200px, 50vw));
+  position: relative;
   display: grid;
-  width: 15rem;
+  width: var(--library-open-width);
   overflow: hidden;
   font-size: 0.85rem;
   padding: 0.75rem;
@@ -1620,7 +1622,8 @@ button.danger {
 .library-panel {
   display: grid;
   grid-template-rows: 1fr;
-  width: 13.25rem;
+  /* The open width without the padding and border of .library. */
+  width: calc(var(--library-open-width) - 1.5rem - 2px);
   transition:
     opacity 200ms ease,
     grid-template-rows 200ms ease;
@@ -1637,6 +1640,32 @@ button.danger {
 .library.collapsed .library-panel {
   grid-template-rows: 0fr;
   opacity: 0;
+}
+
+/* The panel's width follows the pointer, so it must not lag behind it. */
+.library.resizing {
+  transition: none;
+}
+
+.library-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 0.5rem;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.library-resize:hover,
+.library-resize:focus-visible,
+.library.resizing .library-resize {
+  box-shadow: inset -3px 0 var(--accent);
+}
+
+.library-resize:focus-visible {
+  outline: none;
 }
 
 .library-rail {
@@ -1935,6 +1964,10 @@ button.danger {
   .library.collapsed,
   .library-panel {
     width: auto;
+  }
+
+  .library-resize {
+    display: none;
   }
 }
 

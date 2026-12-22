@@ -311,6 +311,56 @@ describe("collapsing", () => {
   });
 });
 
+describe("resizing", () => {
+  const nav = () => screen.getByRole("navigation", { name: "Folders and tags" });
+  const chosenWidth = () => nav().style.getPropertyValue("--library-width");
+
+  test("the arrow keys change the width, and the next visit keeps it", async () => {
+    stubLibrary([]);
+    const first = renderLibrary();
+    expect(chosenWidth()).toBe("");
+    screen.getByRole("separator", { name: "Resize folders" }).focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowLeft}");
+    expect(chosenWidth()).toBe("304px");
+    first.unmount();
+
+    renderLibrary();
+    expect(chosenWidth()).toBe("304px");
+  });
+
+  test("a double click goes back to the default width", async () => {
+    window.localStorage.setItem("portego.library-width", "400");
+    stubLibrary([]);
+    const first = renderLibrary();
+    expect(chosenWidth()).toBe("400px");
+    await userEvent.dblClick(screen.getByRole("separator", { name: "Resize folders" }));
+    expect(chosenWidth()).toBe("");
+    first.unmount();
+
+    renderLibrary();
+    expect(chosenWidth()).toBe("");
+  });
+
+  test("a stored width that is unusable does not break the panel", () => {
+    stubLibrary([]);
+    window.localStorage.setItem("portego.library-width", "wide");
+    const first = renderLibrary();
+    expect(chosenWidth()).toBe("");
+    first.unmount();
+
+    window.localStorage.setItem("portego.library-width", "99999");
+    renderLibrary();
+    expect(chosenWidth()).toBe("640px");
+  });
+
+  test("a hidden panel has no resize handle", async () => {
+    stubLibrary([]);
+    renderLibrary();
+    await userEvent.click(await screen.findByRole("button", { name: "Hide folders" }));
+    expect(screen.queryByRole("separator", { name: "Resize folders" })).toBeNull();
+  });
+});
+
 describe("dropping artifacts and folders", () => {
   /** Serves the tree and records each artifact and folder move. */
   function stubMoves(folders: Folder[], refuse?: string) {
