@@ -1,5 +1,6 @@
 import { type DragEvent, type MouseEvent, useId, useState } from "react";
 import { ARTIFACT_DRAG_TYPE } from "./ArtifactCard.tsx";
+import type { ArtifactStatus } from "./api.ts";
 import { folderContents, type Subfolder } from "./folders.ts";
 import { FolderIcon } from "./Icons.tsx";
 
@@ -16,11 +17,14 @@ const carriesArtifacts = (event: DragEvent) =>
 /** The open folder's subfolders, or Home's top-level folders, above the artifacts. */
 export function Subfolders({
   items,
+  status,
   href,
   onOpen,
   onDropArtifacts,
 }: {
   items: Subfolder[];
+  /** The gallery's status filter, which the artifact counts name. */
+  status: ArtifactStatus | null;
   href: (folderId: string) => string;
   onOpen: (folderId: string) => void;
   /** Artifact cards dropped on a tile, to file in that folder. */
@@ -66,7 +70,7 @@ export function Subfolders({
               <FolderIcon />
               <span className="subfolder-text">
                 <span className="subfolder-name">{item.folder.name}</span>
-                <span className="subfolder-contents">{folderContents(item)}</span>
+                <span className="subfolder-contents">{folderContents(item, status)}</span>
               </span>
             </a>
           </li>
