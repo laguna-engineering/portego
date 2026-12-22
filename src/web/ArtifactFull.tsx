@@ -345,14 +345,16 @@ function ArtifactTitle({
   viewedVersion,
   onOpenFolder,
   onShare,
-  onShowVersions,
+  panelOpen,
+  onToggleVersions,
 }: {
   artifact: Artifact;
   viewedVersion: ArtifactVersion | null;
   onOpenFolder: (folderId: string) => void;
   /** Null for a reader who cannot change who sees the artifact. */
   onShare: (() => void) | null;
-  onShowVersions: () => void;
+  panelOpen: boolean;
+  onToggleVersions: () => void;
 }) {
   return (
     <div className="full-title">
@@ -395,9 +397,11 @@ function ArtifactTitle({
             type="button"
             className="version-pill"
             aria-controls={COMMENTS_PANEL_ID}
-            aria-label={`Show versions, viewing version ${viewedVersion.number}`}
-            title="Show versions"
-            onClick={onShowVersions}
+            aria-expanded={panelOpen}
+            aria-pressed={panelOpen}
+            aria-label={`Versions, viewing version ${viewedVersion.number}`}
+            title="Versions"
+            onClick={onToggleVersions}
           >
             <VersionsIcon />v{viewedVersion.number}
           </button>
@@ -788,7 +792,11 @@ export function ArtifactFull({
   }
 
   // The versions are the first section of the panel, so its top shows them.
-  function showVersions() {
+  function toggleVersions() {
+    if (panelOpen) {
+      setPanelOpen(false);
+      return;
+    }
     setPanelOpen(true);
     // No scrolling into view while the panel slides in, as in commentOnSelection.
     window.requestAnimationFrame(() => {
@@ -917,7 +925,8 @@ export function ArtifactFull({
         viewedVersion={viewedVersion}
         onOpenFolder={onOpenFolder}
         onShare={publicLinks && !artifact.reviewOnly ? () => setOrganizing("share") : null}
-        onShowVersions={showVersions}
+        panelOpen={panelOpen}
+        onToggleVersions={toggleVersions}
       />
       <div className="full-actions">
         <HeaderControl action={commentsAction} className="icon-button full-comments" />

@@ -615,7 +615,7 @@ describe("the whole flow in a browser", () => {
       await context.close();
     });
 
-    test("keeps the version after a long title and opens the versions from it", async () => {
+    test("keeps the version after a long title and toggles the versions from it", async () => {
       const id = await uploadArtifact(app, {
         title: "A long title that fills the header, so the version has to keep its own room",
         html: SELF_CONTAINED_ARTIFACT,
@@ -630,7 +630,7 @@ describe("the whole flow in a browser", () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`${app.server.origin}/a/${id}`);
 
-      const pill = page.getByRole("button", { name: "Show versions, viewing version 2" });
+      const pill = page.getByRole("button", { name: "Versions, viewing version 2" });
       const box = await pill.boundingBox();
       const title = await page.locator(".full-title h1").boundingBox();
       if (!box || !title) throw new Error("The version or the title has no box");
@@ -641,6 +641,9 @@ describe("the whole flow in a browser", () => {
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "Version 2, current",
       );
+
+      await pill.click();
+      await page.locator(".comments-panel:not(.open)").waitFor({ state: "attached" });
 
       await context.close();
     });
@@ -914,7 +917,7 @@ describe("the whole flow in a browser", () => {
 
       expect(await page.getByRole("button", { name: "Copy link" }).count()).toBe(0);
       // The versions are in the Comments panel, so the title keeps the room.
-      expect(await page.getByRole("button", { name: /^Show versions/ }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: /^Versions, viewing/ }).count()).toBe(0);
 
       await page.getByRole("button", { name: "More" }).click();
       const menu = page.getByRole("dialog", { name: "More actions" });

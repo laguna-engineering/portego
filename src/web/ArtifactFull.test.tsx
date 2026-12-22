@@ -443,7 +443,7 @@ describe("actions", () => {
     renderFull();
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Show versions, viewing version 1" }),
+      await screen.findByRole("button", { name: "Versions, viewing version 1" }),
     );
 
     expect(await screen.findByRole("button", { name: "Comments", pressed: true })).toBeDefined();
@@ -2181,22 +2181,22 @@ describe("versions", () => {
     stubTwoVersions();
     renderFull();
 
-    const pill = await screen.findByRole("button", { name: "Show versions, viewing version 2" });
+    const pill = await screen.findByRole("button", { name: "Versions, viewing version 2" });
     expect(pill.textContent).toBe("v2");
 
     await userEvent.click(pill);
     await userEvent.click(await screen.findByRole("button", { name: "Version 1" }));
 
-    expect(
-      screen.getByRole("button", { name: "Show versions, viewing version 1" }).textContent,
-    ).toBe("v1");
+    expect(screen.getByRole("button", { name: "Versions, viewing version 1" }).textContent).toBe(
+      "v1",
+    );
   });
 
-  test("the version in the header opens the panel on the versions, and keeps it open", async () => {
+  test("the version in the header opens the panel on the versions, and closes it again", async () => {
     stubTwoVersions();
     renderFull();
     const toggle = await screen.findByRole("button", { name: "Comments" });
-    const pill = await screen.findByRole("button", { name: /^Show versions/ });
+    const pill = await screen.findByRole("button", { name: /^Versions, viewing/ });
 
     await userEvent.click(pill);
 
@@ -2204,9 +2204,22 @@ describe("versions", () => {
     const current = screen.getByRole("button", { name: "Version 2, current" });
     await waitFor(() => expect(document.activeElement).toBe(current));
 
-    // A toggle would close the panel the reader asked to see.
+    expect(pill.getAttribute("aria-pressed")).toBe("true");
+
     await userEvent.click(pill);
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(pill.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the version in the header closes the panel that Comments opened", async () => {
+    stubTwoVersions();
+    renderFull();
+    const toggle = await screen.findByRole("button", { name: "Comments" });
+
+    await userEvent.click(toggle);
+    await userEvent.click(await screen.findByRole("button", { name: /^Versions, viewing/ }));
+
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
   });
 
   test("clicking a version switches the preview, markdown, and source requests to that version", async () => {
@@ -2349,18 +2362,18 @@ describe("versions", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Comments" }));
     await screen.findByRole("button", { name: "Version 1, current" });
     // The pill is the way to the versions, so it shows with one version too.
-    expect(
-      screen.getByRole("button", { name: "Show versions, viewing version 1" }).textContent,
-    ).toBe("v1");
+    expect(screen.getByRole("button", { name: "Versions, viewing version 1" }).textContent).toBe(
+      "v1",
+    );
 
     listed = [version({ id: "v2", number: 2 }), version({ id: "v1", number: 1 })];
     currentVersionId = "v2";
     await announce({ type: "artifact.changed", id: "artifact-1" });
 
     expect(await screen.findByRole("button", { name: "Version 2, current" })).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Show versions, viewing version 2" }).textContent,
-    ).toBe("v2");
+    expect(screen.getByRole("button", { name: "Versions, viewing version 2" }).textContent).toBe(
+      "v2",
+    );
   });
 });
 

@@ -53,7 +53,7 @@ export function ArtifactHeader({
             ))}
           </h1>
           {version ? (
-            <button type="button" className="version-pill" title="Show versions">
+            <button type="button" className="version-pill" title="Versions">
               <Icons.VersionsIcon />v{version}
             </button>
           ) : null}
