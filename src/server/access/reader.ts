@@ -17,6 +17,11 @@ export type FolderScope = {
   folders: ReadonlySet<string> | null;
   /** Whether artifacts in no folder are readable. */
   unfiled: boolean;
+  /**
+   * Artifacts readable whatever their folder: reviews of the person's own pull
+   * requests. They can be read, commented on, and answered, and nothing else.
+   */
+  authored: ReadonlySet<string>;
 };
 
 /** A viewer with the folders they can read, computed for one request. */
@@ -26,10 +31,20 @@ export type Reader = FolderScope & {
   guest: boolean;
 };
 
-export const EVERY_FOLDER: FolderScope = { folders: null, unfiled: true };
+export const EVERY_FOLDER: FolderScope = {
+  folders: null,
+  unfiled: true,
+  authored: new Set(),
+};
 
 /** Reads nothing. For lookups that need a row, not its counts. */
-export const NOBODY: Reader = { userId: null, guest: false, folders: new Set(), unfiled: false };
+export const NOBODY: Reader = {
+  userId: null,
+  guest: false,
+  folders: new Set(),
+  unfiled: false,
+  authored: new Set(),
+};
 
 export type FolderTree = {
   parentOf: ReadonlyMap<string, string | null>;
@@ -58,6 +73,18 @@ export function readsArtifact(
 ): boolean {
   if (artifact.visibility === "private" && artifact.createdBy !== reader.userId) return false;
   return readsFolder(reader, artifact.folderId);
+}
+
+/** Whether the reader has the artifact only as the author of its pull request. */
+export function readsAsAuthor(
+  reader: Reader,
+  artifact: { id: string; visibility: ArtifactVisibility; folderId: string | null },
+): boolean {
+  return (
+    artifact.visibility === "shared" &&
+    reader.authored.has(artifact.id) &&
+    !readsFolder(reader, artifact.folderId)
+  );
 }
 
 /** Folders from the root down to `folderId`. Empty for a folder that does not exist. */

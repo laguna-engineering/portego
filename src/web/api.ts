@@ -43,9 +43,11 @@ export type Artifact = {
   publicLink: boolean;
   /** Whether that link refuses entries. */
   publicLinkReadOnly: boolean;
+  /** The reader opened the pull request it reviews: they comment and set entries, nothing else. */
+  reviewOnly?: true;
   versionCount: number;
   currentVersionId: string;
-  /** Null when the artifact is unfiled. */
+  /** Null when the artifact is unfiled, or the reader cannot read its folder. */
   folder: { id: string; name: string; parentId: string | null } | null;
   tags: { id: string; name: string }[];
   /** Only in a list. The newest version the reader opened or uploaded, null if none. */
@@ -480,9 +482,12 @@ export function joinAsGuest(shareToken: string, name: string): Promise<Guest> {
   ).then((body) => ({ ...body.guest, token: body.token }));
 }
 
-export function fetchSharedEntries(
-  shareToken: string,
-): Promise<{ entries: Entry[]; schema: unknown; varda: VardaStatus | null }> {
+export function fetchSharedEntries(shareToken: string): Promise<{
+  entries: Entry[];
+  schema: unknown;
+  varda: VardaStatus | null;
+  prAuthorId: string | null;
+}> {
   return request(`/api/shared/${encodeURIComponent(shareToken)}/entries`);
 }
 
@@ -1076,11 +1081,15 @@ export type VardaStatus = { account: string; connected: boolean };
 
 /**
  * Every person's entries, and the schema the current version declares, if any.
- * `varda` is null unless the artifact's changes can reach Varda.
+ * `varda` is null unless the artifact's changes can reach Varda. `prAuthorId`
+ * is the user who opened the pull request the artifact reviews.
  */
-export function fetchEntries(
-  id: string,
-): Promise<{ entries: Entry[]; schema: unknown; varda: VardaStatus | null }> {
+export function fetchEntries(id: string): Promise<{
+  entries: Entry[];
+  schema: unknown;
+  varda: VardaStatus | null;
+  prAuthorId: string | null;
+}> {
   return request(`/api/artifacts/${encodeURIComponent(id)}/entries`);
 }
 

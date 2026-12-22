@@ -455,6 +455,8 @@ export const BRIDGE_SCRIPT = `(() => {
         varda && typeof varda.account === "string"
           ? { account: varda.account, connected: varda.connected === true }
           : null;
+      window.portego.prAuthorId =
+        typeof message.prAuthorId === "string" ? message.prAuthorId : null;
       window.dispatchEvent(new CustomEvent("portego:entries", { detail: entries }));
       land();
     } else if (message.type === "code-copy") {

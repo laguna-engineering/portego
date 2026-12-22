@@ -6,6 +6,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 import { type GenericOAuthConfig, genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth/types";
+import { createPrAuthorStore } from "../storage/pr-authors.ts";
 import { createServiceAccountStore } from "../storage/service-accounts.ts";
 import { createTeamStore } from "../storage/teams.ts";
 import { fetchClientMetadataResource } from "./client-metadata.ts";
@@ -71,8 +72,17 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
   const serviceAccounts = createServiceAccountStore(database);
   const teams = config.teams ? createTeamStore(database) : null;
 
-  const refuseUnlessAdmitted = (identity: Identity & { id?: string }, stage: string) => {
-    const invited = teams?.invited(identity, Date.now()) ?? false;
+  const prAuthors = config.prAuthorAccess ? createPrAuthorStore(database) : null;
+  // The hook that creates a user does not receive the provider's profile, so
+  // validateUserInfo leaves the GitHub user id here for the same request.
+  const githubIds = new WeakMap<object, string>();
+
+  const refuseUnlessAdmitted = (
+    identity: Identity & { id?: string },
+    stage: string,
+    isPrAuthor: boolean,
+  ) => {
+    const invited = isPrAuthor || (teams?.invited(identity, Date.now()) ?? false);
     const decision = admits(config.admission, identity, invited);
     if (decision.admitted) return;
     // The reason names the policy, not the person. It goes to the server log;
@@ -164,6 +174,16 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
         });
       }),
     },
+    ...(prAuthors && {
+      user: {
+        validateUserInfo: ({ source }, ctx) => {
+          const id = source.oauth?.profile?.id;
+          if (source.oauth?.providerId === "github" && id !== undefined) {
+            githubIds.set(ctx, String(id));
+          }
+        },
+      },
+    }),
     databaseHooks: {
       account: {
         create: { before: withGithubLogin },
@@ -171,8 +191,10 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
       },
       user: {
         create: {
-          before: async (user) => {
-            refuseUnlessAdmitted(user, "account creation");
+          before: async (user, ctx) => {
+            const githubId = ctx ? githubIds.get(ctx) : undefined;
+            const isPrAuthor = githubId !== undefined && (prAuthors?.names(githubId) ?? false);
+            refuseUnlessAdmitted(user, "account creation", isPrAuthor);
           },
         },
       },
@@ -188,7 +210,8 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
                 message: "This account is not allowed to use this service.",
               });
             }
-            refuseUnlessAdmitted(user, "session creation");
+            const isPrAuthor = prAuthors?.namesUser(user.id) ?? false;
+            refuseUnlessAdmitted(user, "session creation", isPrAuthor);
             // A service account signs in with its key only. Admission already
             // refuses its address; this holds even if the user row changes.
             if (serviceAccounts.isServiceAccount(user.id)) {
@@ -201,7 +224,10 @@ export function createAuth({ config, database, validateSchema = true }: CreateAu
             // A new or existing user's first session after an invitation. The
             // invitation makes them a guest unless the email policy alone
             // admits them, and adds them to its teams.
-            teams?.acceptInvitations(user, admits(config.admission, user).admitted, Date.now());
+            const member = admits(config.admission, user).admitted;
+            teams?.acceptInvitations(user, member, Date.now());
+            // Without this row they would read every folder that has no team.
+            if (!member) prAuthors?.addGuest(user.id, Date.now());
           },
         },
       },

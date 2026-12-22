@@ -231,7 +231,7 @@ export function artifactRoutes(
 
   routes.patch("/:id/organization", async (c) => {
     const body = await readJson(c);
-    service.get(c.req.param("id"), viewer(c));
+    service.requireEdit(c.req.param("id"), currentUser(c).id);
     organization.setArtifactOrganization(c.req.param("id"), {
       ...(Object.hasOwn(body, "folderId") ? { folderId: body.folderId } : {}),
       ...(Object.hasOwn(body, "tagIds") ? { tagIds: body.tagIds } : {}),

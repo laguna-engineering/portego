@@ -2,77 +2,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { parseEnv } from "../env.ts";
 import { createTestServer, type TestServer, WORKSPACE_USER } from "../testing.ts";
 import { parseAuthConfig } from "./config.ts";
-import { buildGithubOptions } from "./providers/github.ts";
-import type { ResolvedProvider } from "./providers/index.ts";
+import {
+  cookiesFrom,
+  fakeGithub,
+  GITHUB,
+  type GithubUser,
+  returnFromGithub,
+} from "./github-testing.ts";
 import { googleTestProvider } from "./testing.ts";
 
 const APP = "http://localhost:5173";
 const SECOND_USER = { ...WORKSPACE_USER, sub: "google-subject-2", email: "other@acme.example" };
-
-const GITHUB: ResolvedProvider = {
-  id: "github",
-  label: "GitHub",
-  wiring: {
-    kind: "social",
-    options: buildGithubOptions({ clientId: "test-id", clientSecret: "test-secret" }),
-  },
-};
-
-type GithubUser = { id: number; login: string; email: string; verified: boolean };
-
-/**
- * Stands in for github.com and api.github.com, so Better Auth's real GitHub
- * code runs. An authorization code names the user it signs in as.
- */
-function fakeGithub(users: Record<string, GithubUser>) {
-  const realFetch = globalThis.fetch;
-  const failing = new Set<string>();
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    const url = new URL(request.url);
-    if (url.href === "https://github.com/login/oauth/access_token") {
-      const code = new URLSearchParams(await request.text()).get("code") ?? "";
-      if (!users[code]) return Response.json({ error: "bad_verification_code" });
-      return Response.json({ access_token: `token-${code}`, token_type: "bearer", scope: "" });
-    }
-    if (url.origin === "https://api.github.com") {
-      const code = (request.headers.get("authorization") ?? "").replace(/^Bearer token-/i, "");
-      const user = users[code];
-      if (!user) return new Response("Bad credentials", { status: 401 });
-      if (url.pathname === "/user") {
-        if (failing.has(code) && request.headers.get("user-agent") === "Portego") {
-          return new Response("Server error", { status: 502 });
-        }
-        return Response.json({
-          id: user.id,
-          login: user.login,
-          name: null,
-          email: null,
-          avatar_url: "",
-        });
-      }
-      if (url.pathname === "/user/emails") {
-        return Response.json([{ email: user.email, primary: true, verified: user.verified }]);
-      }
-    }
-    return realFetch(input, init);
-  }) as typeof fetch;
-  return {
-    users,
-    /** Fails Portego's own login lookup for this code. Better Auth's read still works. */
-    failLoginLookup: (code: string) => failing.add(code),
-    restore: () => {
-      globalThis.fetch = realFetch;
-    },
-  };
-}
-
-function cookiesFrom(response: Response): string {
-  return response.headers
-    .getSetCookie()
-    .map((entry) => entry.split(";")[0] ?? "")
-    .join("; ");
-}
 
 let server: TestServer;
 let github: ReturnType<typeof fakeGithub>;
@@ -88,17 +28,8 @@ const start = (path: string, cookie = "", provider = "github") =>
     }),
   });
 
-/** Runs the browser flow from `path`, and returns from GitHub with `code`. */
-async function visitGithub(path: "/link-social" | "/sign-in/social", code: string, session = "") {
-  const started = await start(path, session);
-  expect(started.status).toBe(200);
-  const { url } = (await started.json()) as { url: string };
-  const state = new URL(url).searchParams.get("state") ?? "";
-  return server.app.request(
-    `${APP}/api/auth/callback/github?code=${code}&state=${encodeURIComponent(state)}`,
-    { redirect: "manual", headers: { cookie: `${session}; ${cookiesFrom(started)}` } },
-  );
-}
+const visitGithub = (path: "/link-social" | "/sign-in/social", code: string, session = "") =>
+  returnFromGithub(server.app, start(path, session), code, session);
 const connect = (session: string, code: string) => visitGithub("/link-social", code, session);
 const signInWithGithub = (code: string) => visitGithub("/sign-in/social", code);
 

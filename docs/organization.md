@@ -102,7 +102,11 @@ down to it: for each folder that has teams, the account is in at least one of
 them. A team on a subfolder therefore narrows access and never widens it. A
 guest also needs at least one folder with teams on the path.
 
-An artifact in a folder the account cannot read does not exist for that
+With `PR_AUTHOR_ACCESS=true`, the author of a pull request can also open the
+artifact that reviews it, whatever its folder. See
+[varda-integration.md](varda-integration.md#pull-request-authors).
+
+Any other artifact in a folder the account cannot read does not exist for that
 account. Every route that names it answers `NOT_FOUND`, and lists, search,
 folder and tag counts, the activity feed, profiles, and the change stream
 leave it out. This applies to an artifact's creator too. A private artifact is

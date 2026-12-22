@@ -230,7 +230,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
 
   const selected = selectedIds.flatMap((id) => items.find((item) => item.id === id) ?? []);
   const selecting = selected.length > 0;
-  const allSelected = selected.length === items.length;
+  const selectable = items.filter((item) => !item.reviewOnly);
+  const allSelected = selected.length === selectable.length;
   const allSolved = selected.every((artifact) => artifact.status === "solved");
 
   useEffect(() => {
@@ -578,7 +579,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
           </p>
           <button
             type="button"
-            onClick={() => setSelectedIds(allSelected ? [] : items.map((item) => item.id))}
+            onClick={() => setSelectedIds(allSelected ? [] : selectable.map((item) => item.id))}
           >
             {allSelected ? "Select none" : "Select all"}
           </button>

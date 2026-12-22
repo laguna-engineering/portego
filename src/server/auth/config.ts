@@ -40,6 +40,8 @@ export type AuthConfig = {
   agentFeedback: boolean;
   /** People can connect GitHub accounts, which also sign them in. */
   githubAccounts: boolean;
+  /** A pull request's author can open its Varda review with their GitHub account. */
+  prAuthorAccess: boolean;
 };
 
 const COOKIE_PREFIX = "portego";
@@ -97,6 +99,16 @@ export function parseAuthConfig(env: Env, source: EnvSource): AuthConfig {
   if (env.GITHUB_ACCOUNTS && !ids.includes("github")) {
     errors.push("GITHUB_ACCOUNTS=true needs github in AUTH_PROVIDERS");
   }
+  if (env.PR_AUTHOR_ACCESS) {
+    const missing = [
+      ...(ids.includes("github") ? [] : ["github in AUTH_PROVIDERS"]),
+      ...(env.TEAMS ? [] : ["TEAMS=true"]),
+      ...(env.VARDA_ACCOUNT ? [] : ["VARDA_ACCOUNT"]),
+    ];
+    if (missing.length > 0) {
+      errors.push(`PR_AUTHOR_ACCESS=true needs ${missing.join(", ")}`);
+    }
+  }
 
   const dynamicRegistration = readBoolean(source.MCP_ALLOW_DYNAMIC_CLIENT_REGISTRATION);
   if (!dynamicRegistration.ok) {
@@ -129,6 +141,7 @@ export function parseAuthConfig(env: Env, source: EnvSource): AuthConfig {
     teams: env.TEAMS,
     agentFeedback: env.AGENT_FEEDBACK,
     githubAccounts: env.GITHUB_ACCOUNTS,
+    prAuthorAccess: env.PR_AUTHOR_ACCESS,
   };
 }
 

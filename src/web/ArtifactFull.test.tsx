@@ -270,6 +270,20 @@ describe("actions", () => {
     expect(more.queryByRole("button", { name: "Make private" })).toBeNull();
   });
 
+  // The server refuses all of these for a pull request's author.
+  test("offers a pull request's author nothing that changes the artifact", async () => {
+    stubFetch((path) =>
+      path.endsWith("/api/artifacts/artifact-1")
+        ? { body: { artifact: artifact({ reviewOnly: true, folder: null, publicLink: true }) } }
+        : answer(path),
+    );
+    renderFull({ publicLinks: true });
+
+    const rows = (await openMore()).getAllByRole("button").map((row) => row.textContent);
+    expect(rows).toEqual(["Copy link", "Watch", "View markdown"]);
+    expect(screen.queryByRole("button", { name: "public link" })).toBeNull();
+  });
+
   test("does not offer privacy on a deployment that turned private artifacts off", async () => {
     stubFetch(answer);
     renderFull({ privateArtifacts: false });
