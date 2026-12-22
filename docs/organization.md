@@ -56,6 +56,9 @@ In the app, the actions button on a folder's row in the sidebar renames the
 folder, creates a folder inside it, moves it to the top level, or deletes it.
 The pencil button next to the open folder's name renames it too.
 
+Drag the sidebar's right edge to change its width, or focus the edge and use the
+arrow keys. A double click restores the default. The browser remembers the width.
+
 An open folder shows its subfolders as tiles above its artifacts, and Home
 shows the top-level folders the same way. A tile counts the artifacts the
 folder lists with the gallery's status filter and Show archived, and its
