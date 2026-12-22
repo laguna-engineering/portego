@@ -69,9 +69,10 @@ text, which is also what agents read. See
 
 The Share control sets who can see an artifact: only its creator, everyone
 who can sign in, or anyone with its link. A public link opens without
-signing in, and a visitor gives a name before adding entries. Revoking a link
-stops it, and a new link is a different one. `PRIVATE_ARTIFACTS` and
-`PUBLIC_LINKS` turn these on or off for a deployment.
+signing in, and a visitor gives a name before adding entries. A link can be
+made read-only, so visitors add nothing. Revoking a link stops it, and a new
+link is a different one. `PRIVATE_ARTIFACTS` and `PUBLIC_LINKS` turn these on
+or off for a deployment.
 
 ![The Share popover with a public link](docs/images/share.jpg)
 
@@ -273,12 +274,15 @@ name, logos, and colors.
 | `ARTIFACT_IMAGES_MAX_BYTES` | `52428800` | Combined size of one upload's images, in bytes (50 MiB). |
 | `PRIVATE_ARTIFACTS` | `true`     | `false` turns private artifacts off. The server does not start while private artifacts exist. |
 | `PUBLIC_LINKS` | `false`          | `true` lets a creator share an artifact with anyone who has its link, without signing in. Turning it off stops every link and keeps them for when it is on again. |
-| `AUTH_PROVIDERS` | none           | Enabled provider ids, comma separated. Known ids: `google`, `oidc`. |
+| `AUTH_PROVIDERS` | none           | Enabled provider ids, comma separated. Known ids: `google`, `microsoft`, `github`, `oidc`, `proxy`. |
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | none | Domains admitted after authentication. |
 | `AUTH_ALLOW_ALL_AUTHENTICATED` | `false` | Admit every authenticated identity. |
 | `GOOGLE_CLIENT_ID` | none         | Required when `google` is enabled.        |
 | `GOOGLE_CLIENT_SECRET` | none     | Required when `google` is enabled.        |
 | `GOOGLE_HOSTED_DOMAIN` | none     | Workspace domain, enforced against the id token `hd` claim. |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | none | Required when `microsoft` is enabled. |
+| `MICROSOFT_TENANT_ID` | none      | Required when `microsoft` is enabled. A tenant GUID, or `organizations` or `common`. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | none | Required when `github` is enabled. |
 | `OIDC_ISSUER_URL` | none          | Issuer or discovery URL. Required when `oidc` is enabled. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | Required when `oidc` is enabled. |
 | `OIDC_SCOPES`    | `openid profile email` | Scopes the OIDC provider is asked for. |
@@ -287,6 +291,8 @@ name, logos, and colors.
 | `PORTEGO_ADMINS` | none           | Addresses of the admins, comma separated. Required when `SERVICE_ACCOUNTS=true`, `TEAMS=true`, or `AGENT_FEEDBACK=true`. |
 | `SERVICE_ACCOUNTS` | `false`      | `true` lets an agent sign in with a key pair that an admin approved. See [docs/authentication.md](docs/authentication.md#service-accounts). |
 | `TEAMS`          | `false`        | `true` lets admins restrict folders to teams and invite guests. See [docs/organization.md](docs/organization.md#teams). |
+| `GITHUB_ACCOUNTS` | `false`       | `true` lets people connect GitHub accounts to their profile. Needs `github` in `AUTH_PROVIDERS`. See [docs/authentication.md](docs/authentication.md#connected-github-accounts). |
+| `PR_AUTHOR_ACCESS` | `false`     | `true` lets a pull request's author open its Varda review with their GitHub account, without an invitation. Needs `github` in `AUTH_PROVIDERS`, `TEAMS=true`, and `VARDA_ACCOUNT`. See [docs/varda-integration.md](docs/varda-integration.md#pull-request-authors). |
 | `AGENT_FEEDBACK` | `false`        | `true` lets agents report problems with the MCP tools to the admins. See [docs/mcp.md](docs/mcp.md#agent-feedback). |
 | `VARDA_ACCOUNT`  | none           | User id of Varda's account. Setting it turns the Varda integration on. See [docs/varda-integration.md](docs/varda-integration.md). |
 | `VARDA_GITHUB_WEBHOOK_SECRET` | none | Webhook secret of the GitHub App, at least 32 characters. Needs `VARDA_ACCOUNT`. |
@@ -317,11 +323,11 @@ scripts/            Deployment and test entry points
 Sign-in uses [Better Auth](https://www.better-auth.com). A deployment chooses
 which identity providers to enable and, separately, which authenticated
 identities to admit. A deployment can enable Google and admit verified
-Workspace accounts from one domain, or enable a generic OpenID Connect
-provider instead, or as well.
+Workspace accounts from one domain, or enable Microsoft Entra ID, GitHub, or a
+generic OpenID Connect provider instead, or as well.
 
 [docs/authentication.md](docs/authentication.md) covers the configuration, the
-Google setup and callback URLs, the cookie and CSRF behavior, and how to add a
+Google, Microsoft, and GitHub setup and callback URLs, the cookie and CSRF behavior, and how to add a
 provider without changing application code.
 
 ## Storage

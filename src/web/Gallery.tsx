@@ -5,12 +5,13 @@ import {
   type Artifact,
   type Folder,
   fetchArtifacts,
-  fetchFolders,
+  fetchListedFolderTree,
   restoreArtifacts,
+  type StatusCounts,
   setArtifactOrganization,
   setArtifactStatus,
 } from "./api.ts";
-import { DeleteArtifactsDialog } from "./FolderDialogs.tsx";
+import { DeleteArtifactsDialog, folderDeletedUndo } from "./FolderDialogs.tsx";
 import { subfolders } from "./folders.ts";
 import { CheckIcon, CloseIcon, FolderIcon, ReopenIcon, TagIcon, TrashIcon } from "./Icons.tsx";
 import { useLiveEvents } from "./live.ts";
@@ -131,22 +132,25 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   const section = useRef<HTMLElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const [folders, setFolders] = useState<Folder[] | null>(null);
+  const [rootCounts, setRootCounts] = useState<StatusCounts | null>(null);
   const [dropProblem, setDropProblem] = useState<string | null>(null);
 
   const folderRequest = useRef(0);
   const loadFolders = useCallback(() => {
     if (!showsFolders) return;
-    // The counts depend on the filters, so an answer for older filters is dropped.
+    // The counts depend on the archived filter, so an answer for an older one is dropped.
     const attempt = ++folderRequest.current;
-    fetchFolders({ status, archived }).then(
-      (loaded) => {
-        if (attempt === folderRequest.current) setFolders(loaded);
+    fetchListedFolderTree(archived).then(
+      (tree) => {
+        if (attempt !== folderRequest.current) return;
+        setFolders(tree.folders);
+        setRootCounts(tree.rootListedByStatus ?? null);
       },
       () => {
         // The header and subfolders stay as they were. The next folder change tries again.
       },
     );
-  }, [showsFolders, status, archived]);
+  }, [showsFolders, archived]);
 
   useEffect(loadFolders, [loadFolders]);
 
@@ -226,7 +230,8 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
 
   const selected = selectedIds.flatMap((id) => items.find((item) => item.id === id) ?? []);
   const selecting = selected.length > 0;
-  const allSelected = selected.length === items.length;
+  const selectable = items.filter((item) => !item.reviewOnly);
+  const allSelected = selected.length === selectable.length;
   const allSolved = selected.every((artifact) => artifact.status === "solved");
 
   useEffect(() => {
@@ -364,11 +369,14 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
   }
 
   const watchedFolder = folders?.find((folder) => folder.id === watchedFolderId);
-  // The counts ignore a search or tag, so the subfolders show only while browsing.
-  const children =
-    folders && (atRoot || watchedFolder) && query.trim() === "" && tagKey === ""
-      ? subfolders(watchedFolder?.id ?? null, folders)
-      : [];
+  // The counts ignore a search or tag, so the subfolders and the status counts show only while browsing.
+  const browsing = (atRoot || watchedFolder !== undefined) && query.trim() === "" && tagKey === "";
+  const children = folders && browsing ? subfolders(watchedFolder?.id ?? null, folders) : [];
+  const statusCounts = browsing
+    ? atRoot
+      ? rootCounts
+      : (watchedFolder?.listedByStatus ?? null)
+    : null;
 
   async function dropOnFolder(target: string, ids: string[]) {
     setDropProblem(null);
@@ -401,7 +409,12 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
           <FolderWatch
             folderId={watchedFolderId}
             folders={folders}
-            onRenamed={loadFolders}
+            onChanged={loadFolders}
+            onDeleted={(deleted, deletion) => {
+              onFilter({ folderId: deleted.parentId ?? ROOT_FOLDER_ID });
+              loadFolders();
+              onDeleted?.(folderDeletedUndo(deleted, deletion));
+            }}
             folderHref={folderHref}
             onOpenFolder={openFolder}
           />
@@ -410,6 +423,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
 
       <Subfolders
         items={children}
+        status={status}
         href={folderHref}
         onOpen={openFolder}
         onDropArtifacts={(target, ids) => void dropOnFolder(target, ids)}
@@ -432,6 +446,12 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
               onClick={() => onFilter({ status: value })}
             >
               {value === null ? "All" : value === "open" ? "Open" : "Solved"}
+              {statusCounts ? (
+                <span className="chip-count">
+                  {" "}
+                  {value === null ? statusCounts.open + statusCounts.solved : statusCounts[value]}
+                </span>
+              ) : null}
             </button>
           ))}
         </fieldset>
@@ -559,7 +579,7 @@ export function Gallery({ filters, onFilter, onOpen, onUpload, onDeleted }: Gall
           </p>
           <button
             type="button"
-            onClick={() => setSelectedIds(allSelected ? [] : items.map((item) => item.id))}
+            onClick={() => setSelectedIds(allSelected ? [] : selectable.map((item) => item.id))}
           >
             {allSelected ? "Select none" : "Select all"}
           </button>

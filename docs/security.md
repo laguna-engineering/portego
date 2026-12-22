@@ -266,6 +266,13 @@ version.
   The creator is notified when someone else does. Listings and search never
   carry the link, only that one exists. With `TEAMS=true`, a guest cannot make
   or revoke one, and a folder's first team revokes the links under it.
+- A read-only link takes no entries. The server refuses them, also from a guest
+  token issued before the link became read-only. No request makes the link
+  writable again, so its URL can be posted in public. Only the
+  person who made a link can make it read-only. Entries guests added before stay, and later versions and entries
+  show through the link.
+- An agent with the `artifacts:write` scope can make a read-only link with
+  `create_public_link`. No tool makes a link that takes entries.
 - The page served for `/s/*` sends `Referrer-Policy: no-referrer`, so a link
   followed from it does not carry the token to another site.
 - The page for a working link carries the artifact's title and description in
@@ -379,6 +386,23 @@ describes the setup. These rules make the headers safe to read:
 
 ## Known limitations
 
+- With more than one OAuth provider enabled, a verified address from any of
+  them opens the existing account with that address. Every enabled provider is
+  therefore trusted to verify addresses for every admitted domain. With
+  Microsoft, a single-tenant setting trusts that tenant's admin, who can set any
+  address on a user in the tenant.
+- With `GITHUB_ACCOUNTS=true`, a connected GitHub account signs in as the
+  Portego user, whatever its own address is. Admission checks the Portego
+  user's address. A person removed from the company's identity provider can
+  therefore still sign in through a GitHub account they connected before.
+  Someone who gets hold of a session can also connect an account of their own.
+  Turning the setting off keeps the connected accounts, and they still sign in.
+  Disconnecting an account does not end the sessions it started.
+- With `PR_AUTHOR_ACCESS=true`, Varda's account decides which GitHub accounts
+  from outside the allowed domains are admitted. Each one reads only the
+  artifacts that name it. Someone who controls Varda's account can admit
+  others to any artifact Varda's account can read. These people are guests, so
+  the limitation of turning `TEAMS` off, below, applies to them too.
 - With the `proxy` provider, anyone who can reach the application directly and
   knows `AUTH_PROXY_SECRET` can sign in as any admitted identity. Keep the
   application reachable only through the proxy, and keep the secret where the

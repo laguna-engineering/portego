@@ -12,7 +12,8 @@ export function organizationRoutes(
   const routes = new Hono<AppEnv>();
 
   // With `status` or `archived`, each folder also counts what an artifact list
-  // with those filters shows in it, as `listedArtifactCount`.
+  // with those filters shows in it, as `listedArtifactCount`, and the open and
+  // solved ones it shows whatever the status, as `listedByStatus`.
   routes.get("/folders", requireUser, (c) => {
     const status = c.req.query("status");
     const archived = c.req.query("archived");
@@ -26,9 +27,13 @@ export function organizationRoutes(
       status === undefined && archived === undefined
         ? undefined
         : { status: status ?? null, includeArchived: archived === "true" };
+    const viewerId = currentUser(c).id;
     return c.json({
-      folders: service.folders(currentUser(c).id, listed),
-      rootArtifactCount: service.rootArtifactCount(currentUser(c).id),
+      folders: service.folders(viewerId, listed),
+      rootArtifactCount: service.rootArtifactCount(viewerId),
+      ...(listed
+        ? { rootListedByStatus: service.rootListedByStatus(viewerId, listed.includeArchived) }
+        : {}),
     });
   });
 

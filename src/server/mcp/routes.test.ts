@@ -869,7 +869,7 @@ describe("a deployment without private artifacts", () => {
   let agent: McpClient;
 
   beforeAll(async () => {
-    closed = await createLiveTestServer({ privateArtifacts: false });
+    closed = await createLiveTestServer({ privateArtifacts: false, publicLinks: true });
     const owner = await closed.signIn();
     agent = await authorizeClient(closed, {
       cookie: owner,
@@ -890,9 +890,59 @@ describe("a deployment without private artifacts", () => {
     };
     const names = body.result.tools.map((tool) => tool.name);
     expect(names).not.toContain("set_artifact_visibility");
+    expect(names).toContain("create_public_link");
     const upload = body.result.tools.find((tool) => tool.name === "upload_artifact");
     expect(Object.keys(upload?.inputSchema.properties ?? {})).not.toContain("visibility");
     for (const tool of body.result.tools) expect(tool.description).not.toMatch(/private/i);
+  });
+});
+
+describe("public links", () => {
+  let linked: LiveTestServer;
+  let owner: string;
+
+  beforeAll(async () => {
+    linked = await createLiveTestServer({ publicLinks: true });
+    owner = await linked.signIn();
+  });
+
+  afterAll(() => {
+    linked.stop();
+  });
+
+  test("an agent makes a link that anyone can read and nobody can write to", async () => {
+    const agent = await authorizeClient(linked, {
+      cookie: owner,
+      clientId: await registerClient(linked, owner),
+    });
+    const created = (
+      await callTool(agent, "upload_artifact", {
+        title: "Review",
+        html: "<!doctype html><html><title>t</title>hi</html>",
+      })
+    ).result?.structuredContent as { id: string };
+    const link = await callTool(agent, "create_public_link", { id: created.id });
+    const url = (link.result?.structuredContent as { url: string } | undefined)?.url ?? "";
+    expect(url.startsWith(`${linked.origin}/s/`)).toBe(true);
+
+    const shared = `${linked.origin}/api/shared/${url.split("/s/")[1]}`;
+    expect(await (await fetch(shared)).json()).toMatchObject({ readOnly: true });
+    const join = await fetch(`${shared}/guest`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Someone" }),
+    });
+    expect(join.status).toBe(403);
+  });
+
+  test("a read-only token cannot make an artifact public", async () => {
+    const reader = await authorizeClient(linked, {
+      cookie: owner,
+      clientId: await registerClient(linked, owner, "artifacts:read"),
+      scope: "artifacts:read",
+    });
+    const refused = await callTool(reader, "create_public_link", { id: "any" });
+    expect(JSON.stringify(refused.result?.content)).toContain("insufficient_scope");
   });
 });
 

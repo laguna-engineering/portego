@@ -1,3 +1,4 @@
+import type { PrAuthorStore } from "../storage/pr-authors.ts";
 import type { TeamStore } from "../storage/teams.ts";
 import {
   EVERY_FOLDER,
@@ -40,11 +41,16 @@ export const OPEN_ACCESS: AccessService = {
   tree: () => EMPTY_TREE,
 };
 
-export function createAccessService(store: TeamStore): AccessService {
+export function createAccessService(
+  store: TeamStore,
+  /** Absent or null when PR_AUTHOR_ACCESS is off. */
+  prAuthors: PrAuthorStore | null = null,
+): AccessService {
   const account = (userId: string | null) => {
     const guest = userId !== null && store.isGuest(userId);
     const teams = new Set(userId === null ? [] : store.teamIdsOf(userId));
-    return { guest, teams };
+    const authored = new Set(userId === null ? [] : prAuthors?.artifactIdsOf(userId));
+    return { guest, teams, authored };
   };
 
   return {
@@ -52,12 +58,13 @@ export function createAccessService(store: TeamStore): AccessService {
     reader(viewer) {
       if (viewer.linkHolder) return { userId: null, guest: false, ...EVERY_FOLDER };
       const { userId } = viewer;
-      const { guest, teams } = account(userId);
+      const { guest, teams, authored } = account(userId);
       return {
         userId,
         guest,
         folders: readableFolders(store.folderTree(), teams, guest),
         unfiled: !guest,
+        authored,
       };
     },
     readers(folderIds) {
@@ -68,8 +75,14 @@ export function createAccessService(store: TeamStore): AccessService {
         const { userId } = viewer;
         let reader = built.get(userId);
         if (!reader) {
-          const { guest, teams } = account(userId);
-          reader = { userId, guest, folders: readableFolders(tree, teams, guest), unfiled: !guest };
+          const { guest, teams, authored } = account(userId);
+          reader = {
+            userId,
+            guest,
+            folders: readableFolders(tree, teams, guest),
+            unfiled: !guest,
+            authored,
+          };
           built.set(userId, reader);
         }
         return reader;

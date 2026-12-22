@@ -30,6 +30,15 @@ export function LinkIcon() {
   );
 }
 
+export function CopyIcon() {
+  return (
+    <Icon>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </Icon>
+  );
+}
+
 export function ShareIcon() {
   return (
     <Icon>
@@ -226,6 +235,25 @@ export function FolderIcon({ size = 16 }: { size?: number }) {
   return (
     <Icon width={size} height={size}>
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </Icon>
+  );
+}
+
+export function FolderPlusIcon() {
+  return (
+    <Icon>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M12 10v6" />
+      <path d="M9 13h6" />
+    </Icon>
+  );
+}
+
+export function ParentFolderIcon() {
+  return (
+    <Icon>
+      <path d="M14 9 9 4 4 9" />
+      <path d="M20 20h-7a4 4 0 0 1-4-4V4" />
     </Icon>
   );
 }

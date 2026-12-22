@@ -23,7 +23,7 @@ import {
   requireSameOrigin,
   requireUser,
 } from "./auth/middleware.ts";
-import { proxySettingsOf } from "./auth/providers/proxy.ts";
+import { proxySettingsOf, signInProviderIds } from "./auth/providers/proxy.ts";
 import { BRAND_STYLESHEET, type BrandingFile, matchesEtag, withBranding } from "./branding.ts";
 import type { EventBus } from "./events/bus.ts";
 import { eventRoutes } from "./events/routes.ts";
@@ -33,7 +33,7 @@ import { organizationRoutes } from "./organization/routes.ts";
 import type { OrganizationService } from "./organization/service.ts";
 import { previewRoutes } from "./preview/routes.ts";
 import { createPreviewIssuer } from "./preview/tokens.ts";
-import { avatarUrl, profileRoutes, userRoutes } from "./profile/routes.ts";
+import { avatarUrl, githubAccountRoutes, profileRoutes, userRoutes } from "./profile/routes.ts";
 import { serviceAccountRoutes } from "./service-accounts/routes.ts";
 import type { ServiceAccountService } from "./service-accounts/service.ts";
 import { pageMeta, withSocialTags } from "./social.ts";
@@ -130,6 +130,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     serviceAccounts: options.serviceAccounts,
     teams: options.teams ?? null,
   });
+  const shareUrl = (token: string) => `${appOrigin}/s/${token}`;
   const mcp = createMcpHandler({
     auth: options.auth,
     service: options.artifacts,
@@ -137,6 +138,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     trash: options.trash,
     resource: options.authConfig.mcp.resource,
     webUrl: (id) => `${appOrigin}/a/${encodeURIComponent(id)}`,
+    shareUrl,
     issueUploadTicket: createUploadTicketIssuer({ secret: options.signingSecret, appOrigin }),
     resolvePrincipal,
     feedback: options.feedback ?? null,
@@ -188,11 +190,18 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
         publicLinks: options.artifacts.publicLinks,
         serviceAccounts: options.serviceAccounts !== null,
         ...(teams && { teams: true }),
+        ...(options.authConfig.githubAccounts && { githubAccounts: true }),
       },
       appName: options.authConfig.appName,
     });
   });
   app.route("/api/me", profileRoutes(options.profiles));
+  if (options.authConfig.githubAccounts) {
+    app.route(
+      "/api/me/github-accounts",
+      githubAccountRoutes(options.profiles, signInProviderIds(options.authConfig.providers)),
+    );
+  }
   app.route("/api/users", userRoutes(options.profiles, { access }));
   if (options.serviceAccounts) {
     app.route(
@@ -255,12 +264,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   app.route("/api/shared", sharedRoutes(options.artifacts, issuePreview, options.signingSecret));
   app.route(
     "/api/artifacts",
-    artifactRoutes(
-      options.artifacts,
-      issuePreview,
-      options.organization,
-      (token) => `${appOrigin}/s/${token}`,
-    ),
+    artifactRoutes(options.artifacts, issuePreview, options.organization, shareUrl),
   );
 
   // Every failure leaves through the same shape, including one nobody planned

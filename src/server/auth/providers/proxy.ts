@@ -125,6 +125,14 @@ export const proxyProvider: ProviderDefinition = {
   },
 };
 
+/** The provider ids whose accounts can sign in. A proxy may store its accounts under another id. */
+export function signInProviderIds(providers: readonly ResolvedProvider[]): string[] {
+  const proxy = proxySettingsOf(providers);
+  return providers.map(({ id }) =>
+    proxy && id === PROXY_PROVIDER_ID ? proxy.accountProvider : id,
+  );
+}
+
 /** The proxy settings of a deployment that enabled the provider, or null. */
 export function proxySettingsOf(providers: readonly ResolvedProvider[]): ProxySettings | null {
   for (const { wiring } of providers) {

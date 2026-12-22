@@ -14,6 +14,7 @@ import type {
   Folder,
   ListedFilters,
   OrganizationStore,
+  StatusCounts,
   Tag,
 } from "../storage/organization.ts";
 
@@ -32,6 +33,8 @@ export type OrganizationService = {
   folders: (viewerId: string, listed?: ListedFilters) => Folder[];
   /** Artifacts `viewerId` can see that are filed in no folder, shown at the root of the tree. */
   rootArtifactCount: (viewerId: string) => number;
+  /** Of those, the open and the solved ones a list shows, with or without archived artifacts. */
+  rootListedByStatus: (viewerId: string, includeArchived: boolean) => StatusCounts;
   createFolder: (input: { name: unknown; parentId?: unknown; actorId: string }) => Folder;
   /** `admin` allows a move that changes which teams restrict the folder. */
   updateFolder: (
@@ -175,6 +178,8 @@ export function createOrganizationService(options: {
         .map((folder) => withReadableParent(folder, reader));
     },
     rootArtifactCount: (viewerId) => store.countUnfiled(readerOf(viewerId)),
+    rootListedByStatus: (viewerId, includeArchived) =>
+      store.countUnfiledByStatus(readerOf(viewerId), includeArchived),
 
     createFolder(input) {
       const reader = readerOf(input.actorId);

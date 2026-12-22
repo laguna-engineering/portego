@@ -48,6 +48,7 @@ export function artifact(overrides: Partial<Artifact> = {}): Artifact {
     archivedAt: null,
     visibility: "shared",
     publicLink: false,
+    publicLinkReadOnly: false,
     versionCount: 1,
     currentVersionId: id,
     folder: null,

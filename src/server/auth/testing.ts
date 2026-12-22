@@ -9,6 +9,7 @@ import { type Auth, createAuth } from "./auth.ts";
 import type { AuthConfig } from "./config.ts";
 import { buildGoogleOptions, type GoogleSettings } from "./providers/google.ts";
 import type { ResolvedProvider } from "./providers/index.ts";
+import { buildMicrosoftOptions } from "./providers/microsoft.ts";
 
 export const TEST_BASE_URL = "http://localhost:5173";
 
@@ -18,6 +19,10 @@ export type TestClaims = {
   email_verified: boolean;
   hd?: string;
   name?: string;
+  /** Entra ID claims. */
+  oid?: string;
+  tid?: string;
+  xms_edov?: boolean;
 };
 
 /**
@@ -49,6 +54,8 @@ export type TestAuthOptions = {
   serviceAccounts?: boolean;
   teams?: boolean;
   agentFeedback?: boolean;
+  githubAccounts?: boolean;
+  prAuthorAccess?: boolean;
 };
 
 /** An auth instance backed by a throwaway in-memory database. */
@@ -71,6 +78,25 @@ export function googleTestProvider(hostedDomain?: string): ResolvedProvider {
         ...buildGoogleOptions(settings),
         // The signature is the only part a test cannot produce. Every claim
         // below it, including the hosted domain, is checked for real.
+        verifyIdToken: async () => true,
+      },
+    },
+  };
+}
+
+/** The Microsoft provider, with the same signature stub as the Google one. */
+export function microsoftTestProvider(tenantId: string): ResolvedProvider {
+  return {
+    id: "microsoft",
+    label: "Microsoft",
+    wiring: {
+      kind: "social",
+      options: {
+        ...buildMicrosoftOptions({
+          clientId: "test-client-id",
+          clientSecret: "test-client-secret",
+          tenantId,
+        }),
         verifyIdToken: async () => true,
       },
     },
@@ -101,6 +127,8 @@ export async function createTestAuth(
     serviceAccounts: options.serviceAccounts ?? false,
     teams: options.teams ?? false,
     agentFeedback: options.agentFeedback ?? false,
+    githubAccounts: options.githubAccounts ?? false,
+    prAuthorAccess: options.prAuthorAccess ?? false,
   };
 
   const database = options.database ?? new Database(":memory:");
@@ -124,12 +152,16 @@ export async function createTestAuth(
 }
 
 /** Signs in through the test provider. Returns the raw response. */
-export function signIn(auth: Auth, claims: TestClaims): Promise<Response> {
+export function signIn(
+  auth: Auth,
+  claims: TestClaims,
+  provider: "google" | "microsoft" = "google",
+): Promise<Response> {
   return auth.handler(
     new Request(`${TEST_BASE_URL}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: TEST_BASE_URL },
-      body: JSON.stringify({ provider: "google", idToken: { token: idToken(claims) } }),
+      body: JSON.stringify({ provider, idToken: { token: idToken(claims) } }),
     }),
   );
 }

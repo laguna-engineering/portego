@@ -56,6 +56,9 @@ In the app, the actions button on a folder's row in the sidebar renames the
 folder, creates a folder inside it, moves it to the top level, or deletes it.
 The pencil button next to the open folder's name renames it too.
 
+Drag the sidebar's right edge to change its width, or focus the edge and use the
+arrow keys. A double click restores the default. The browser remembers the width.
+
 An open folder shows its subfolders as tiles above its artifacts, and Home
 shows the top-level folders the same way. A tile counts the artifacts the
 folder lists with the gallery's status filter and Show archived, and its
@@ -99,7 +102,11 @@ down to it: for each folder that has teams, the account is in at least one of
 them. A team on a subfolder therefore narrows access and never widens it. A
 guest also needs at least one folder with teams on the path.
 
-An artifact in a folder the account cannot read does not exist for that
+With `PR_AUTHOR_ACCESS=true`, the author of a pull request can also open the
+artifact that reviews it, whatever its folder. See
+[varda-integration.md](varda-integration.md#pull-request-authors).
+
+Any other artifact in a folder the account cannot read does not exist for that
 account. Every route that names it answers `NOT_FOUND`, and lists, search,
 folder and tag counts, the activity feed, profiles, and the change stream
 leave it out. This applies to an artifact's creator too. A private artifact is

@@ -62,7 +62,11 @@ export function SharedArtifact({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [varda, setVarda] = useState<VardaStatus | null>(null);
-  const [guest, setGuest] = useState<Guest | null>(() => storedGuest(token));
+  const [prAuthorId, setPrAuthorId] = useState<string | null>(null);
+  const [named, setGuest] = useState<Guest | null>(() => storedGuest(token));
+  const readOnly = shared?.readOnly === true;
+  // A browser can hold a name from before the link became read-only.
+  const guest = readOnly ? null : named;
   /** The write waiting for the reader's name. */
   const [pending, setPending] = useState<Change | null>(null);
   const [recorded, setRecorded] = useState<string | null>(null);
@@ -99,6 +103,7 @@ export function SharedArtifact({ token }: { token: string }) {
       const loaded = await fetchSharedEntries(token);
       setEntries(loaded.entries);
       setVarda(loaded.varda);
+      setPrAuthorId(loaded.prAuthorId);
     } catch {
       // The artifact still shows. Its page sees the entries it had.
     }
@@ -122,9 +127,11 @@ export function SharedArtifact({ token }: { token: string }) {
       type: "entries",
       entries: pageEntries,
       viewerId: guest?.id ?? null,
+      ...(readOnly ? { readOnly } : {}),
       varda,
+      prAuthorId,
     });
-  }, [pageEntries, guest, varda]);
+  }, [pageEntries, guest, readOnly, varda, prAuthorId]);
 
   const write = useCallback(
     async (as: Guest, change: Change) => {
@@ -154,7 +161,9 @@ export function SharedArtifact({ token }: { token: string }) {
           type: "entries",
           entries: pageEntries,
           viewerId: guest?.id ?? null,
+          ...(readOnly ? { readOnly } : {}),
           varda,
+          prAuthorId,
         });
         if (shared?.preview.fromMarkdown) sendToPreview(frameRef.current, { type: "code-copy" });
       } else if (message.type === "copy") {
@@ -164,7 +173,7 @@ export function SharedArtifact({ token }: { token: string }) {
       } else if (message.type === "hash") {
         showFragment(message.hash);
       } else if (message.type === "set" || message.type === "clear") {
-        if (!readerIsActing()) return;
+        if (readOnly || !readerIsActing()) return;
         const change: Change =
           message.type === "set"
             ? { key: message.key, value: message.value }
@@ -173,7 +182,7 @@ export function SharedArtifact({ token }: { token: string }) {
         else setPending(change);
       }
     },
-    [pageEntries, guest, varda, write, shared],
+    [pageEntries, guest, readOnly, varda, prAuthorId, write, shared],
   );
 
   usePreviewBridge(frameRef, handleBridgeMessage);

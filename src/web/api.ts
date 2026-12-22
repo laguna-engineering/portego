@@ -41,9 +41,13 @@ export type Artifact = {
   visibility: ArtifactVisibility;
   /** Whether anyone with its public link can open it. */
   publicLink: boolean;
+  /** Whether that link refuses entries. */
+  publicLinkReadOnly: boolean;
+  /** The reader opened the pull request it reviews: they comment and set entries, nothing else. */
+  reviewOnly?: true;
   versionCount: number;
   currentVersionId: string;
-  /** Null when the artifact is unfiled. */
+  /** Null when the artifact is unfiled, or the reader cannot read its folder. */
   folder: { id: string; name: string; parentId: string | null } | null;
   tags: { id: string; name: string }[];
   /** Only in a list. The newest version the reader opened or uploaded, null if none. */
@@ -103,9 +107,11 @@ export type Folder = {
   name: string;
   parentId: string | null;
   artifactCount: number;
-  /** Of `artifactCount`, what the gallery lists with the filters the folders were fetched with. */
-  listedArtifactCount?: number;
+  /** Of `artifactCount`, the open and the solved ones the gallery lists with the archived filter the folders were fetched with. */
+  listedByStatus?: StatusCounts;
 };
+
+export type StatusCounts = { open: number; solved: number };
 
 export type Tag = { id: string; name: string; artifactCount: number };
 
@@ -188,6 +194,7 @@ export type Session = {
     publicLinks: boolean;
     serviceAccounts?: boolean;
     teams?: boolean;
+    githubAccounts?: boolean;
   };
   appName: string;
 };
@@ -271,21 +278,24 @@ export function searchArtifacts(options: {
   return request<SearchResults>(`/api/artifacts/search?${search}`);
 }
 
-export type FolderTree = { folders: Folder[]; rootArtifactCount: number };
+export type FolderTree = {
+  folders: Folder[];
+  rootArtifactCount: number;
+  /** Like `Folder.listedByStatus`, for the artifacts filed in no folder. */
+  rootListedByStatus?: StatusCounts;
+};
 
 export function fetchFolderTree(): Promise<FolderTree> {
   return request<FolderTree>("/api/folders");
 }
 
-/** With `listed`, each folder also counts what the gallery lists with those filters. */
-export function fetchFolders(listed?: {
-  status: "open" | "solved" | null;
-  archived: boolean;
-}): Promise<Folder[]> {
-  if (!listed) return fetchFolderTree().then((tree) => tree.folders);
-  const search = new URLSearchParams({ archived: String(listed.archived) });
-  if (listed.status) search.set("status", listed.status);
-  return request<FolderTree>(`/api/folders?${search}`).then((tree) => tree.folders);
+export function fetchFolders(): Promise<Folder[]> {
+  return fetchFolderTree().then((tree) => tree.folders);
+}
+
+/** The tree with `listedByStatus` counts, for a gallery with or without archived artifacts. */
+export function fetchListedFolderTree(archived: boolean): Promise<FolderTree> {
+  return request<FolderTree>(`/api/folders?archived=${archived}`);
 }
 
 export function fetchTags(): Promise<Tag[]> {
@@ -361,6 +371,25 @@ export async function startSignIn(providerId: string, callbackURL = "/"): Promis
   return body.url;
 }
 
+/**
+ * Starts GitHub's approval page. Returns the URL to send the user to. The
+ * browser comes back to the profile with `github=connected`, or with
+ * `github=error` and Better Auth's `error` code.
+ */
+export async function startGithubConnection(): Promise<string> {
+  const body = await request<{ url?: string }>("/api/auth/link-social", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      provider: "github",
+      callbackURL: "/profile?github=connected",
+      errorCallbackURL: "/profile?github=error",
+    }),
+  });
+  if (!body.url) throw new ApiError("NO_URL", "GitHub returned no URL to approve access.", 500);
+  return body.url;
+}
+
 export async function signOut(): Promise<void> {
   await request("/api/auth/sign-out", { method: "POST" });
 }
@@ -392,16 +421,26 @@ export function setArtifactVisibility(
   }).then((body) => body.artifact);
 }
 
-/** The artifact's public link, for its creator. Null when it has none. */
-export function fetchShareLink(id: string): Promise<string | null> {
-  return request<{ url: string | null }>(`/api/artifacts/${encodeURIComponent(id)}/link`).then(
-    (body) => body.url,
-  );
+/** `url` is null without a link. Only the person who made the link can make it read-only. */
+export type ShareLink = { url: string | null; canMakeReadOnly: boolean };
+
+export function fetchShareLink(id: string): Promise<ShareLink> {
+  return request(`/api/artifacts/${encodeURIComponent(id)}/link`);
 }
 
-/** Keeps the link the artifact has. Shares a private artifact with everyone signed in. */
-export function createShareLink(id: string): Promise<{ artifact: Artifact; url: string }> {
-  return request(`/api/artifacts/${encodeURIComponent(id)}/link`, { method: "POST" });
+/**
+ * Keeps the link the artifact has, and with `readOnly` stops it taking entries.
+ * Shares a private artifact with everyone signed in.
+ */
+export function createShareLink(
+  id: string,
+  options: { readOnly?: boolean } = {},
+): Promise<{ artifact: Artifact; url: string }> {
+  return request(`/api/artifacts/${encodeURIComponent(id)}/link`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(options),
+  });
 }
 
 export function revokeShareLink(id: string): Promise<Artifact> {
@@ -420,6 +459,8 @@ export type SharedArtifact = {
     creator: { name: string };
     updatedAt: string;
   };
+  /** The link takes no entries. */
+  readOnly: boolean;
   preview: Preview;
 };
 
@@ -441,9 +482,12 @@ export function joinAsGuest(shareToken: string, name: string): Promise<Guest> {
   ).then((body) => ({ ...body.guest, token: body.token }));
 }
 
-export function fetchSharedEntries(
-  shareToken: string,
-): Promise<{ entries: Entry[]; schema: unknown; varda: VardaStatus | null }> {
+export function fetchSharedEntries(shareToken: string): Promise<{
+  entries: Entry[];
+  schema: unknown;
+  varda: VardaStatus | null;
+  prAuthorId: string | null;
+}> {
   return request(`/api/shared/${encodeURIComponent(shareToken)}/entries`);
 }
 
@@ -914,6 +958,29 @@ export async function removeAvatar(): Promise<void> {
   await request<{ avatar: null }>("/api/me/avatar", { method: "DELETE" });
 }
 
+/** Times are epoch ms. `login` is null when GitHub did not give it. */
+export type GithubAccount = {
+  id: string;
+  githubId: string;
+  login: string | null;
+  connectedAt: number;
+  updatedAt: number;
+};
+
+/** `canDisconnect` is false when the person has no other way to sign in. */
+export type GithubAccountList = { accounts: GithubAccount[]; canDisconnect: boolean };
+
+export function fetchGithubAccounts(): Promise<GithubAccountList> {
+  return request<GithubAccountList>("/api/me/github-accounts");
+}
+
+/** Returns the accounts left. */
+export function disconnectGithubAccount(id: string): Promise<GithubAccountList> {
+  return request<GithubAccountList>(`/api/me/github-accounts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
 /** `readIds` lists the comments the reader has read, not counting their own. */
 export function fetchComments(id: string): Promise<{ comments: Comment[]; readIds: string[] }> {
   return request<{ comments: Comment[]; readIds: string[] }>(
@@ -1014,11 +1081,15 @@ export type VardaStatus = { account: string; connected: boolean };
 
 /**
  * Every person's entries, and the schema the current version declares, if any.
- * `varda` is null unless the artifact's changes can reach Varda.
+ * `varda` is null unless the artifact's changes can reach Varda. `prAuthorId`
+ * is the user who opened the pull request the artifact reviews.
  */
-export function fetchEntries(
-  id: string,
-): Promise<{ entries: Entry[]; schema: unknown; varda: VardaStatus | null }> {
+export function fetchEntries(id: string): Promise<{
+  entries: Entry[];
+  schema: unknown;
+  varda: VardaStatus | null;
+  prAuthorId: string | null;
+}> {
   return request(`/api/artifacts/${encodeURIComponent(id)}/entries`);
 }
 

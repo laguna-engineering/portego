@@ -634,6 +634,27 @@ export const migrations: readonly Migration[] = [
       create index artifactTrashChanges_created_at on artifactTrashChanges (createdAt);
     `,
   },
+  {
+    // Links made before this keep taking entries.
+    id: "032-read-only-links",
+    sql: `
+      alter table artifacts add column shareReadOnly integer not null default 0;
+    `,
+  },
+  {
+    // Read only with PR_AUTHOR_ACCESS=true. githubId is GitHub's numeric user
+    // id: a login can change owner.
+    id: "033-artifact-pr-authors",
+    sql: `
+      create table artifactPrAuthors (
+        artifactId text not null primary key references artifacts ("id") on delete cascade,
+        githubId text not null,
+        setBy text not null references "user" ("id"),
+        setAt integer not null
+      );
+      create index artifactPrAuthors_github_id on artifactPrAuthors (githubId);
+    `,
+  },
 ];
 
 function ensureMigrationTable(database: Database): void {

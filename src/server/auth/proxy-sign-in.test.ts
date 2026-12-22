@@ -65,6 +65,23 @@ function landing(res: Response): { path: string; error: string | null } {
 }
 
 describe("signing in through the proxy", () => {
+  // PR_AUTHOR_ACCESS adds a Better Auth check that refuses a sign-in which does
+  // not say where it comes from.
+  test("works with PR_AUTHOR_ACCESS on, the first time and again", async () => {
+    server = await createTestServer({
+      // Varda's test account signs in with Google.
+      providers: [googleTestProvider(), proxyTestProvider()],
+      teams: true,
+      varda: {},
+      prAuthorAccess: true,
+    });
+    for (const _visit of ["first", "again"]) {
+      const res = await server.app.fetch(proxied(PERSON));
+      expect(landing(res).error).toBeNull();
+      expect(sessionCookie(res)).not.toBeNull();
+    }
+  });
+
   test("turns the proxy's identity into a session and goes back to the page asked for", async () => {
     const app = await start([proxyTestProvider()]);
     const res = await app.app.fetch(

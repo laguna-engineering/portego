@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ArtifactDiff } from "./ArtifactDiff.tsx";
 import { ArtifactPreview } from "./ArtifactPreview.tsx";
 import { ArtifactText } from "./ArtifactText.tsx";
@@ -59,6 +59,7 @@ import {
 } from "./Icons.tsx";
 import { Masthead } from "./Masthead.tsx";
 import { MemberLink } from "./Member.tsx";
+import { type HeaderAction, HeaderControl, MoreMenu } from "./MoreMenu.tsx";
 import { FolderPicker, TagPicker } from "./Organize.tsx";
 import {
   type BridgeCommand,
@@ -108,79 +109,6 @@ export type ArtifactFullProps = {
   onDeleted?: (undo: Undo, folderId: string | null) => void;
   onOpenTrash?: () => void;
 };
-
-type HeaderAction = {
-  id: string;
-  label: string;
-  icon: ReactNode;
-  onSelect?: () => void;
-  /** Present on the one action that is a link and not a button. */
-  download?: { href: string; filename: string };
-  disabled?: boolean;
-  pressed?: boolean;
-  expanded?: boolean;
-  /** The id of the element this button opens and closes. */
-  controls?: string;
-  keepsMenuOpen?: boolean;
-  /** Puts a dot on the button or menu row, e.g. when the artifact has tags. */
-  dot?: boolean;
-  /**
-   * Puts a number on the header button, with what it counts for screen
-   * readers. A read count shows as an outline.
-   */
-  count?: { value: number; description: string; read?: boolean };
-  /** Colours the button or menu row, e.g. while the reader watches the artifact. */
-  active?: boolean;
-};
-
-function HeaderControl({
-  action,
-  className,
-  onDone,
-}: {
-  action: HeaderAction;
-  className: string;
-  onDone?: () => void;
-}) {
-  if (action.download) {
-    return (
-      <a
-        className={`button ${className}`}
-        href={action.download.href}
-        download={action.download.filename}
-        onClick={onDone}
-      >
-        {action.icon}
-        <span>{action.label}</span>
-      </a>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className={className}
-      disabled={action.disabled}
-      aria-pressed={action.pressed}
-      aria-expanded={action.expanded}
-      aria-controls={action.controls}
-      data-dot={action.dot || undefined}
-      data-active={action.active || undefined}
-      aria-description={action.count?.description}
-      onClick={() => {
-        action.onSelect?.();
-        onDone?.();
-      }}
-    >
-      {action.icon}
-      <span>{action.label}</span>
-      {action.count ? (
-        <b className={action.count.read ? "count-badge read" : "count-badge"} aria-hidden="true">
-          {action.count.value > 99 ? "99+" : action.count.value}
-        </b>
-      ) : null}
-    </button>
-  );
-}
 
 /** A header button that opens and closes one of the organizing popovers. */
 function popoverAction(
@@ -291,7 +219,7 @@ function headerActions(inputs: ActionInputs): {
       active: watching !== "none",
     }),
   ];
-  const more: HeaderAction[] = [
+  const changes: HeaderAction[] = [
     popoverAction("tags", organizing, setOrganizing, {
       label: "Tags",
       icon: <TagIcon />,
@@ -310,6 +238,9 @@ function headerActions(inputs: ActionInputs): {
         void onChange(() => setArtifactStatus(artifact.id, solved ? "open" : "solved")),
     },
     ...sharingActions(inputs),
+  ];
+  const more: HeaderAction[] = [
+    ...(artifact.reviewOnly ? [] : changes),
     {
       id: "view",
       label: text ? "View preview" : "View markdown",
@@ -343,7 +274,7 @@ function headerActions(inputs: ActionInputs): {
       onSelect: inputs.onDelete,
     },
   ];
-  return { primary, more, end };
+  return { primary, more, end: artifact.reviewOnly ? [] : end };
 }
 
 function commentCount(open: number, unread: number): HeaderAction["count"] {
@@ -416,11 +347,14 @@ function ArtifactTitle({
   artifact,
   viewedVersion,
   onOpenFolder,
+  onShare,
   onShowVersions,
 }: {
   artifact: Artifact;
   viewedVersion: ArtifactVersion | null;
   onOpenFolder: (folderId: string) => void;
+  /** Null for a reader who cannot change who sees the artifact. */
+  onShare: (() => void) | null;
   onShowVersions: () => void;
 }) {
   return (
@@ -444,8 +378,21 @@ function ArtifactTitle({
           {artifact.status === "solved" ? <span className="badge solved">solved</span> : null}
           {artifact.archivedAt ? <span className="badge">archived</span> : null}
           {artifact.visibility === "private" ? <span className="badge">private</span> : null}
-          {artifact.publicLink ? <span className="badge">public link</span> : null}
         </h1>
+        {artifact.publicLink && onShare ? (
+          <button
+            type="button"
+            className="badge public-link"
+            aria-haspopup="dialog"
+            title="Share"
+            onClick={onShare}
+          >
+            public link
+          </button>
+        ) : null}
+        {artifact.publicLink && !onShare ? (
+          <span className="badge public-link">public link</span>
+        ) : null}
         {viewedVersion ? (
           <button
             type="button"
@@ -679,77 +626,6 @@ function SelectionOverlay({
   );
 }
 
-/** The header's less used actions, in groups, under its More button. */
-function MoreMenu({
-  groups,
-  onClose,
-}: {
-  groups: { id: string; actions: HeaderAction[]; phoneOnly?: boolean }[];
-  onClose: () => void;
-}) {
-  const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-
-  useEffect(() => {
-    close.current = onClose;
-  });
-
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const rows = [...(panel.current?.querySelectorAll<HTMLElement>(".menu-row") ?? [])];
-    // The phone-only rows are hidden on a wider screen.
-    (rows.find((row) => row.getClientRects().length > 0) ?? rows[0])?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close.current();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-
-  return (
-    <>
-      {/* Clicks on the artifact's frame never reach this document, so an element has to catch them. */}
-      <button
-        type="button"
-        className="popover-backdrop"
-        aria-hidden="true"
-        tabIndex={-1}
-        onClick={onClose}
-      />
-      <div ref={panel} className="popover more-menu" role="dialog" aria-label="More actions">
-        {groups.map(({ id, actions, phoneOnly }) =>
-          actions.length > 0 ? (
-            <div key={id} className={phoneOnly ? "menu-group phone-only" : "menu-group"}>
-              {actions.map((action) => (
-                <HeaderControl
-                  key={action.id}
-                  // Closes first: an action that opens another popover replaces this one.
-                  action={
-                    action.keepsMenuOpen || !action.onSelect
-                      ? action
-                      : {
-                          ...action,
-                          onSelect: () => {
-                            onClose();
-                            action.onSelect?.();
-                          },
-                        }
-                  }
-                  className="menu-row"
-                  onDone={action.download ? onClose : undefined}
-                />
-              ))}
-            </div>
-          ) : null,
-        )}
-      </div>
-    </>
-  );
-}
-
 function noticeFor(notice: Notice | null, onOpen: (commentId: string | undefined) => void) {
   if (!notice) return null;
   return { message: notice.message, onSelect: () => onOpen(notice.commentId) };
@@ -829,7 +705,7 @@ export function ArtifactFull({
     setNotice,
     handleComments,
   } = useComments(currentUserId);
-  const { varda, handleEntries, pageEntries, recorded, changeEntry } = useEntries(
+  const { varda, prAuthorId, handleEntries, pageEntries, recorded, changeEntry } = useEntries(
     artifact,
     setProblem,
   );
@@ -853,7 +729,7 @@ export function ArtifactFull({
           { type: "mode", enabled: panelOpen },
           { type: "highlights", anchors: highlights },
           { type: "comments", comments: pageComments },
-          { type: "entries", entries: pageEntries, viewerId: currentUserId, varda },
+          { type: "entries", entries: pageEntries, viewerId: currentUserId, varda, prAuthorId },
         ],
         fromMarkdown,
         panelOpen,
@@ -875,6 +751,7 @@ export function ArtifactFull({
       pageEntries,
       currentUserId,
       varda,
+      prAuthorId,
       changeEntry,
       fromMarkdown,
       setFound,
@@ -898,6 +775,7 @@ export function ArtifactFull({
     pageEntries,
     currentUserId,
     varda,
+    prAuthorId,
   });
 
   // Takes the selection into the composer, like the comment control in the
@@ -1044,6 +922,7 @@ export function ArtifactFull({
         artifact={artifact}
         viewedVersion={viewedVersion}
         onOpenFolder={onOpenFolder}
+        onShare={publicLinks && !artifact.reviewOnly ? () => setOrganizing("share") : null}
         onShowVersions={showVersions}
       />
       <div className="full-actions">

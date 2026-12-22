@@ -16,11 +16,16 @@ code.
 
 | Variable | Purpose |
 | --- | --- |
-| `AUTH_PROVIDERS` | Enabled provider ids, comma separated. Known ids: `google`, `oidc`, `proxy`. |
+| `AUTH_PROVIDERS` | Enabled provider ids, comma separated. Known ids: `google`, `microsoft`, `github`, `oidc`, `proxy`. |
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | Admit verified addresses in these domains. |
 | `AUTH_ALLOW_ALL_AUTHENTICATED` | `true` admits every authenticated identity. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client credentials. |
 | `GOOGLE_HOSTED_DOMAIN` | Google Workspace domain, enforced against the `hd` claim. |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Microsoft Entra ID app credentials. |
+| `MICROSOFT_TENANT_ID` | Entra ID tenant GUID, or `organizations` or `common`. See [Microsoft](#microsoft). |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app credentials. |
+| `GITHUB_ACCOUNTS` | `true` lets people connect GitHub accounts to their profile. Needs `github` in `AUTH_PROVIDERS`. See [Connected GitHub accounts](#connected-github-accounts). |
+| `PR_AUTHOR_ACCESS` | `true` lets a pull request's author open its Varda review with their GitHub account, without an invitation. Needs `github` in `AUTH_PROVIDERS`, `TEAMS=true`, and `VARDA_ACCOUNT`. See [varda-integration.md](varda-integration.md#pull-request-authors). |
 | `APP_URL` | Public origin. Callback URLs are built from it. |
 | `SESSION_SECRET` | Signing key. Required in production. |
 | `PORTEGO_ADMINS` | Addresses of the admins, comma separated. Required by `SERVICE_ACCOUNTS`, `TEAMS`, and `AGENT_FEEDBACK`. |
@@ -154,6 +159,86 @@ policy refuses unverified identities.
 The stored identity is the provider id plus the provider's stable subject
 (`sub` for Google). Email addresses can be reassigned inside a Workspace, so
 they are treated as attributes, never as the identity key.
+
+## Microsoft
+
+Register an application in Microsoft Entra ID with a **Web** platform and a
+client secret. Authorized redirect URIs:
+
+| Environment | URL |
+| --- | --- |
+| Local | `http://localhost:5173/api/auth/callback/microsoft` |
+| Production | `https://share.acme.example/api/auth/callback/microsoft` |
+
+`MICROSOFT_TENANT_ID` is required. It decides which accounts can sign in and
+when their email address counts as verified:
+
+| Value | Who can sign in | Email counts as verified when |
+| --- | --- | --- |
+| A tenant GUID | Accounts in that tenant | The id token's `tid` claim is that tenant. |
+| `organizations` | Work and school accounts of any tenant | The id token carries `xms_edov=true`. |
+| `common` | Any Microsoft account | The id token carries `xms_edov=true`. |
+
+Entra ID sends no verified-email claim by default, and a tenant admin can set
+any address on a user. With one tenant, that tenant's admin is trusted for its
+own users. With `organizations` or `common`, any tenant could claim any
+address, so only `xms_edov` counts: it says the tenant admin has verified the
+domain of the user's email. Add `xms_edov` as an optional claim of the id
+token, under **Token configuration** in the app registration or in the
+`optionalClaims.idToken` list of its manifest. Without it every multi-tenant
+sign-in is refused. A domain name such as `acme.onmicrosoft.com` and
+`consumers` are refused at startup.
+
+Sign-in asks for the `openid`, `profile`, and `email` scopes only. A user with
+no email address in Entra ID gets no `email` claim, and admission refuses an
+identity without an address.
+
+Microsoft accounts are stored under the `oid` claim.
+
+## GitHub
+
+Create an OAuth app in the GitHub developer settings. Authorization callback
+URL:
+
+| Environment | URL |
+| --- | --- |
+| Local | `http://localhost:5173/api/auth/callback/github` |
+| Production | `https://share.acme.example/api/auth/callback/github` |
+
+Sign-in asks for `read:user` and `user:email`. The email address is the
+account's public email, or its primary email when none is public. It counts as
+verified when GitHub's email list marks it verified. GitHub accounts are stored
+under the numeric user id.
+
+## One person, several providers
+
+When a deployment enables more than one provider, a person who signs in with a
+second provider is linked to the existing user with the same email address.
+Both addresses must be verified: the existing user's, and the one the new
+provider returns. Otherwise the sign-in is refused, and no second user is
+created. After linking, the person can sign in with either provider.
+
+## Connected GitHub accounts
+
+With `GITHUB_ACCOUNTS=true`, a signed-in person can connect one or more GitHub
+accounts on their profile. The GitHub address can differ from the Portego one.
+The stored GitHub id says which Portego user is behind a GitHub user.
+
+The `account.githubLogin` column exists with the setting on or off, so every
+deployment runs `bun run migrate` before it starts the version that adds it.
+
+- A connected account is also a way to sign in to that Portego user.
+- GitHub must report the account's address as verified.
+- One GitHub account belongs to one Portego user. Connecting it to a second
+  one is refused.
+- `account.accountId` holds GitHub's numeric id, which identifies the account.
+  `account.githubLogin` is for display. It is read again on every connection
+  and sign-in, and is null when GitHub did not answer.
+- `GET /api/me/github-accounts` lists the accounts, and
+  `DELETE /api/me/github-accounts/:id` disconnects one. It refuses to remove
+  the only account that can sign in.
+- Better Auth's `/link-social` is refused for every provider except GitHub, and
+  its `/unlink-account` is refused.
 
 ## Sessions, cookies, and CSRF
 

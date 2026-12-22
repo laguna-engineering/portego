@@ -753,6 +753,15 @@ describe("dragging", () => {
 
     expect(data.get(ARTIFACT_DRAG_TYPE)).toBe("a1");
   });
+
+  test("a review the reader can only answer is not dragged", async () => {
+    stubFetch(() => ({
+      body: { items: [artifact({ id: "a1", reviewOnly: true })], nextCursor: null },
+    }));
+    renderGallery();
+    const card = await screen.findByRole("link", { name: /Sales chart/ });
+    expect(card.getAttribute("draggable")).toBe("false");
+  });
 });
 
 describe("selecting", () => {
@@ -1142,6 +1151,161 @@ describe("watching a folder", () => {
     );
   });
 
+  test("creates a folder inside the open folder from its header", async () => {
+    let folders = FOLDERS;
+    const created: unknown[] = [];
+    stubFetch((path, init) => {
+      if (path === "/api/folders" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        created.push(body);
+        const folder = { id: "q4", ...body, artifactCount: 0 };
+        folders = [...folders, folder];
+        return { body: { folder } };
+      }
+      if (path.startsWith("/api/folders")) return { body: { folders, rootArtifactCount: 0 } };
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items: [], nextCursor: null } };
+    });
+    renderGallery({ folderId: "pricing" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "New folder" }));
+    const dialog = screen.getByRole("dialog", { name: "New folder in Pricing" });
+    await userEvent.type(within(dialog).getByLabelText("Folder name"), "Q4{Enter}");
+
+    expect(created).toEqual([{ name: "Q4", parentId: "pricing" }]);
+    expect(await screen.findByRole("link", { name: /Q4/ })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "New folder in Pricing" })).toBeNull();
+  });
+
+  test("deletes the open folder from its header after asking, then opens its parent and offers undo", async () => {
+    const requests: string[] = [];
+    const counted: string[] = [];
+    const filters: Partial<GalleryFilters>[] = [];
+    const undos: Undo[] = [];
+    stubFetch((path, init) => {
+      if (init?.method === "DELETE" || init?.method === "POST") {
+        requests.push(`${init.method} ${path}`);
+        return { body: {} };
+      }
+      if (path.endsWith("/deletion")) counted.push(path);
+      if (path === "/api/folders/pricing/deletion") {
+        return { body: { folderCount: 1, artifactCount: 5, othersArtifactCount: 0 } };
+      }
+      if (path.startsWith("/api/folders")) {
+        return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+      }
+      if (path.startsWith("/api/activity/subscriptions/")) {
+        return { body: { subscription: { level: null, reason: null, inherited: null } } };
+      }
+      return { body: { items: [], nextCursor: null } };
+    });
+    const { rerender } = renderGallery({
+      folderId: "pricing",
+      onFilter: (next) => filters.push(next),
+      onDeleted: (undo) => undos.push(undo),
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete folder" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Pricing" });
+    await within(dialog).findByText("1 subfolder");
+    expect(requests).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete folder" }));
+
+    expect(requests).toEqual(["DELETE /api/folders/pricing"]);
+    expect(filters).toEqual([{ folderId: "research" }]);
+    // The header stays mounted for the parent, so the delete dialog must not reopen for it.
+    rerender(
+      <Gallery
+        filters={{
+          query: "",
+          status: null,
+          archived: false,
+          sort: "updated-desc",
+          folderId: "research",
+          tagIds: [],
+        }}
+        onFilter={() => {}}
+        onOpen={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    expect(await screen.findByRole("heading", { name: "Research" })).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(counted).toEqual(["/api/folders/pricing/deletion"]);
+    expect(undos.map((undo) => undo.message)).toEqual([
+      "Pricing and 5 artifacts moved to the trash.",
+    ]);
+    await undos[0]?.undo();
+    expect(requests).toEqual([
+      "DELETE /api/folders/pricing",
+      "POST /api/trash/folders/pricing/restore",
+    ]);
+  });
+
+  describe("folder actions menu, which replaces the parent path and the buttons on a phone", () => {
+    function stubFolders() {
+      stubFetch((path) => {
+        if (path.startsWith("/api/folders")) {
+          return { body: { folders: FOLDERS, rootArtifactCount: 0 } };
+        }
+        if (path.startsWith("/api/activity/subscriptions/")) {
+          return { body: { subscription: { level: "all", reason: null, inherited: null } } };
+        }
+        return { body: { items: [], nextCursor: null } };
+      });
+    }
+
+    async function openMenu() {
+      await userEvent.click(await screen.findByRole("button", { name: "Folder actions" }));
+      return screen.getByRole("dialog", { name: "Folder actions" });
+    }
+
+    test("opens the parent folder, since the parent path is hidden on a phone", async () => {
+      stubFolders();
+      const filters: Partial<GalleryFilters>[] = [];
+      renderGallery({ folderId: "pricing", onFilter: (next) => filters.push(next) });
+
+      const menu = await openMenu();
+      expect(
+        within(menu)
+          .getAllByRole("button")
+          .map((row) => row.textContent),
+      ).toEqual(["Open parent folder", "Rename folder", "New folder", "Watching", "Delete folder"]);
+      await userEvent.click(within(menu).getByRole("button", { name: "Open parent folder" }));
+
+      expect(filters).toEqual([{ folderId: "research" }]);
+      expect(screen.queryByRole("dialog", { name: "Folder actions" })).toBeNull();
+    });
+
+    test("has no parent row for a top-level folder", async () => {
+      stubFolders();
+      renderGallery({ folderId: "research" });
+
+      const menu = await openMenu();
+      expect(within(menu).queryByRole("button", { name: "Open parent folder" })).toBeNull();
+      expect(within(menu).getByRole("button", { name: "Rename folder" })).toBeDefined();
+    });
+
+    test("opens the same dialogs and watch levels as the buttons, and gives focus back to the menu button", async () => {
+      stubFolders();
+      renderGallery({ folderId: "pricing" });
+
+      await userEvent.click(
+        within(await openMenu()).getByRole("button", { name: "Delete folder" }),
+      );
+      const dialog = screen.getByRole("dialog", { name: "Delete Pricing" });
+      expect(screen.queryByRole("dialog", { name: "Folder actions" })).toBeNull();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Folder actions" }));
+
+      await userEvent.click(within(await openMenu()).getByRole("button", { name: "Watching" }));
+      expect(screen.getByRole("dialog", { name: "Watch folder" })).toBeDefined();
+    });
+  });
+
   test("shows no folder control for all artifacts or the root", async () => {
     stubFetch(() => ({ body: { items: [], nextCursor: null } }));
     const { rerender } = renderGallery();
@@ -1206,31 +1370,53 @@ describe("subfolders", () => {
     };
   }
 
-  test("counts on each tile what the folder lists with the current filters", async () => {
-    const asked: string[] = [];
+  const galleryAt = (filters: Partial<GalleryFilters>) => (
+    <Gallery
+      filters={{
+        query: "",
+        status: null,
+        archived: false,
+        sort: "updated-desc",
+        folderId: "research",
+        tagIds: [],
+        ...filters,
+      }}
+      onFilter={() => {}}
+      onOpen={() => {}}
+      onUpload={() => {}}
+    />
+  );
+
+  /** Research holds Pricing, with `pricing` listed (1 open and 2 solved) and 3 more archived. */
+  function stubCountedFolders(asked: string[] = [], pricing = { open: 1, solved: 2 }) {
     stubFetch((path) => {
       if (path.startsWith("/api/folders")) {
         asked.push(path);
-        const solved = path.includes("status=solved");
         return {
           body: {
             folders: [
-              { id: "research", name: "Research", parentId: null, artifactCount: 0 },
-              // 3 artifacts, 2 of them archived and none solved.
+              {
+                id: "research",
+                name: "Research",
+                parentId: null,
+                artifactCount: 4,
+                listedByStatus: { open: 3, solved: 1 },
+              },
               ...[
-                ["pricing", "Pricing", 1],
-                ["q3", "Q3", 0],
-                ["benchmarks", "Benchmarks", 0],
-              ].map(([id, name, listed]) => ({
+                ["pricing", "Pricing", 6, { ...pricing }],
+                ["q3", "Q3", 0, { open: 0, solved: 0 }],
+                ["benchmarks", "Benchmarks", 0, { open: 0, solved: 0 }],
+              ].map(([id, name, artifactCount, listedByStatus]) => ({
                 id,
                 name,
                 parentId: "research",
-                artifactCount: id === "pricing" ? 3 : 0,
-                listedArtifactCount: solved ? 0 : listed,
+                artifactCount,
+                listedByStatus,
               })),
               { id: "inner", name: "Inner", parentId: "q3", artifactCount: 0 },
             ],
-            rootArtifactCount: 0,
+            rootArtifactCount: 2,
+            rootListedByStatus: { open: 2, solved: 0 },
           },
         };
       }
@@ -1239,46 +1425,73 @@ describe("subfolders", () => {
       }
       return { body: { items: [artifact()], nextCursor: null } };
     });
-    const { rerender } = renderGallery({ folderId: "research" });
+  }
+
+  test("counts on each tile what the folder lists, naming the selected status", async () => {
+    const asked: string[] = [];
+    stubCountedFolders(asked);
+    const { rerender } = render(galleryAt({}));
 
     const section = await screen.findByRole("region", { name: "Folders" });
-    expect(
+    const tiles = () =>
       within(section)
         .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual(["BenchmarksEmpty", "Pricing1 artifact", "Q31 subfolder"]);
-    expect(asked.at(-1)).toBe("/api/folders?archived=false");
+        .map((link) => link.textContent);
+    expect(tiles()).toEqual(["BenchmarksEmpty", "Pricing3 artifacts", "Q31 subfolder"]);
 
-    rerender(
-      <Gallery
-        filters={{
-          query: "",
-          status: "solved",
-          archived: false,
-          sort: "updated-desc",
-          folderId: "research",
-          tagIds: [],
-        }}
-        onFilter={() => {}}
-        onOpen={() => {}}
-        onUpload={() => {}}
-      />,
-    );
-    // Its artifacts are all filtered out, which is not the same as empty.
-    await waitFor(() =>
-      expect(within(section).getByRole("link", { name: /^Pricing/ }).textContent).toBe(
-        "Pricing0 artifacts",
-      ),
-    );
-    expect(asked.at(-1)).toBe("/api/folders?archived=false&status=solved");
+    rerender(galleryAt({ status: "open" }));
+    expect(tiles()).toEqual(["BenchmarksEmpty", "Pricing1 open artifact", "Q31 subfolder"]);
+    rerender(galleryAt({ status: "solved" }));
+    expect(tiles()).toEqual(["BenchmarksEmpty", "Pricing2 solved artifacts", "Q31 subfolder"]);
+
+    // The counts cover every status, so a status click asks the server nothing new.
+    expect(asked).toEqual(["/api/folders?archived=false"]);
+    rerender(galleryAt({ status: "solved", archived: true }));
+    await waitFor(() => expect(asked.at(-1)).toBe("/api/folders?archived=true"));
+  });
+
+  test("counts on each status chip what it would list in the folder or at Home", async () => {
+    stubCountedFolders();
+    const chips = () =>
+      within(screen.getByRole("group", { name: "Filter by status" }))
+        .getAllByRole("button")
+        .map((chip) => chip.textContent);
+
+    const { rerender } = render(galleryAt({ folderId: "pricing" }));
+    await waitFor(() => expect(chips()).toEqual(["All 3", "Open 1", "Solved 2"]));
+
+    rerender(galleryAt({ folderId: ROOT_FOLDER_ID }));
+    await waitFor(() => expect(chips()).toEqual(["All 2", "Open 2", "Solved 0"]));
+
+    // The counts know nothing of a search or a tag, so they would not match the list.
+    rerender(galleryAt({ folderId: "pricing", query: "chart" }));
+    expect(chips()).toEqual(["All", "Open", "Solved"]);
+    rerender(galleryAt({ folderId: "pricing", tagIds: ["launch"] }));
+    expect(chips()).toEqual(["All", "Open", "Solved"]);
+    rerender(galleryAt({ folderId: null }));
+    expect(chips()).toEqual(["All", "Open", "Solved"]);
+  });
+
+  test("updates the status chip counts when an artifact in the folder is solved", async () => {
+    const pricing = { open: 1, solved: 2 };
+    stubCountedFolders([], pricing);
+    render(galleryAt({ folderId: "pricing" }));
+    const solvedChip = () => screen.getByRole("button", { name: /^Solved/ }).textContent;
+    await waitFor(() => expect(solvedChip()).toBe("Solved 2"));
+
+    pricing.open = 0;
+    pricing.solved = 3;
+    await announce({ type: "artifact.changed", id: "artifact-1" });
+
+    await waitFor(() => expect(solvedChip()).toBe("Solved 3"));
   });
 
   test("keeps the counts of the newest filters when an older answer arrives last", async () => {
-    let answerOpen: (() => void) | null = null;
+    let answerArchived: (() => void) | null = null;
     stubFetchWith(async (path) => {
       const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
       if (path.startsWith("/api/folders")) {
-        const listed = path.includes("status=open") ? 5 : 2;
+        const withArchived = path.includes("archived=true");
         const body = {
           folders: [
             { id: "research", name: "Research", parentId: null, artifactCount: 0 },
@@ -1287,12 +1500,12 @@ describe("subfolders", () => {
               name: "Pricing",
               parentId: "research",
               artifactCount: 7,
-              listedArtifactCount: listed,
+              listedByStatus: withArchived ? { open: 5, solved: 2 } : { open: 2, solved: 0 },
             },
           ],
           rootArtifactCount: 0,
         };
-        if (listed === 5) await new Promise<void>((resolve) => (answerOpen = resolve));
+        if (withArchived) await new Promise<void>((resolve) => (answerArchived = resolve));
         return json(body);
       }
       if (path.startsWith("/api/activity/subscriptions/")) {
@@ -1300,35 +1513,13 @@ describe("subfolders", () => {
       }
       return json({ items: [artifact()], nextCursor: null });
     });
-    const filters = (status: "open" | "solved") => ({
-      query: "",
-      status,
-      archived: false,
-      sort: "updated-desc" as const,
-      folderId: "research",
-      tagIds: [],
-    });
-    const { rerender } = render(
-      <Gallery
-        filters={filters("open")}
-        onFilter={() => {}}
-        onOpen={() => {}}
-        onUpload={() => {}}
-      />,
-    );
-    rerender(
-      <Gallery
-        filters={filters("solved")}
-        onFilter={() => {}}
-        onOpen={() => {}}
-        onUpload={() => {}}
-      />,
-    );
+    const { rerender } = render(galleryAt({ archived: true }));
+    rerender(galleryAt({ archived: false }));
     const pricing = await screen.findByRole("link", { name: /^Pricing/ });
     expect(pricing.textContent).toBe("Pricing2 artifacts");
 
-    await waitFor(() => expect(answerOpen).not.toBeNull());
-    await act(async () => answerOpen?.());
+    await waitFor(() => expect(answerArchived).not.toBeNull());
+    await act(async () => answerArchived?.());
     expect(screen.getByRole("link", { name: /^Pricing/ }).textContent).toBe("Pricing2 artifacts");
   });
 

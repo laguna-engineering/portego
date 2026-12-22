@@ -27,6 +27,7 @@ export type McpHandlerOptions = {
   /** The exact MCP URL. Tokens carry it as their audience. */
   resource: string;
   webUrl: (artifactId: string) => string;
+  shareUrl: (token: string) => string;
   /** Mints the capability a client uses to upload a file outside this transport. */
   issueUploadTicket: UploadTicketIssuer;
   resolvePrincipal: ResolvePrincipal;
@@ -90,6 +91,7 @@ export function createMcpHandler(
         admin: principal.admin,
         feedback: options.feedback,
         webUrl: options.webUrl,
+        shareUrl: options.shareUrl,
         issueUploadTicket: options.issueUploadTicket,
         scopes: scopesOf(claims),
       });
