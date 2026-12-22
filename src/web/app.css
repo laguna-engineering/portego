@@ -334,6 +334,7 @@ label {
   align-items: flex-end;
   gap: 0.75rem;
   margin-bottom: 1.25rem;
+  container: folder-header / inline-size;
 }
 
 .folder-watch {
@@ -363,6 +364,11 @@ label {
 .folder-watch-control {
   position: relative;
   flex: none;
+}
+
+/* Shown only when the header is narrow. */
+.folder-watch-more {
+  display: none;
 }
 
 .folder-watch-parents a {
@@ -731,15 +737,6 @@ label {
 
   .gallery-controls {
     flex-wrap: wrap;
-  }
-
-  /* The levels hang from the folder's row, as wide as the screen allows. */
-  .folder-watch {
-    position: relative;
-  }
-
-  .folder-watch-control {
-    position: static;
   }
 
   .filters {
@@ -3324,10 +3321,33 @@ button.danger {
   right: auto;
 }
 
-@media (max-width: 34rem) {
+/* The header is narrow on a phone, and beside the folder tree in a narrow
+   window. The folder's name then needs the row, so the parent path and the
+   buttons move into the folder actions menu. */
+@container folder-header (max-width: 36rem) {
+  /* The menu and the levels hang from the folder's row, as wide as it is. */
+  .folder-watch {
+    position: relative;
+  }
+
+  /* Its button moves into the menu; the levels popover stays in it. */
+  .folder-watch-control {
+    display: contents;
+  }
+
   .folder-watch-control .popover {
     right: 0;
     width: auto;
+  }
+
+  .folder-watch-parents,
+  .folder-watch-wide {
+    display: none;
+  }
+
+  .folder-watch-more {
+    display: inline-flex;
+    margin-left: auto;
   }
 }
 
