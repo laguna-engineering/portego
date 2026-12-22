@@ -274,12 +274,15 @@ name, logos, and colors.
 | `ARTIFACT_IMAGES_MAX_BYTES` | `52428800` | Combined size of one upload's images, in bytes (50 MiB). |
 | `PRIVATE_ARTIFACTS` | `true`     | `false` turns private artifacts off. The server does not start while private artifacts exist. |
 | `PUBLIC_LINKS` | `false`          | `true` lets a creator share an artifact with anyone who has its link, without signing in. Turning it off stops every link and keeps them for when it is on again. |
-| `AUTH_PROVIDERS` | none           | Enabled provider ids, comma separated. Known ids: `google`, `oidc`. |
+| `AUTH_PROVIDERS` | none           | Enabled provider ids, comma separated. Known ids: `google`, `microsoft`, `github`, `oidc`, `proxy`. |
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | none | Domains admitted after authentication. |
 | `AUTH_ALLOW_ALL_AUTHENTICATED` | `false` | Admit every authenticated identity. |
 | `GOOGLE_CLIENT_ID` | none         | Required when `google` is enabled.        |
 | `GOOGLE_CLIENT_SECRET` | none     | Required when `google` is enabled.        |
 | `GOOGLE_HOSTED_DOMAIN` | none     | Workspace domain, enforced against the id token `hd` claim. |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | none | Required when `microsoft` is enabled. |
+| `MICROSOFT_TENANT_ID` | none      | Required when `microsoft` is enabled. A tenant GUID, or `organizations` or `common`. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | none | Required when `github` is enabled. |
 | `OIDC_ISSUER_URL` | none          | Issuer or discovery URL. Required when `oidc` is enabled. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | Required when `oidc` is enabled. |
 | `OIDC_SCOPES`    | `openid profile email` | Scopes the OIDC provider is asked for. |
@@ -318,11 +321,11 @@ scripts/            Deployment and test entry points
 Sign-in uses [Better Auth](https://www.better-auth.com). A deployment chooses
 which identity providers to enable and, separately, which authenticated
 identities to admit. A deployment can enable Google and admit verified
-Workspace accounts from one domain, or enable a generic OpenID Connect
-provider instead, or as well.
+Workspace accounts from one domain, or enable Microsoft Entra ID, GitHub, or a
+generic OpenID Connect provider instead, or as well.
 
 [docs/authentication.md](docs/authentication.md) covers the configuration, the
-Google setup and callback URLs, the cookie and CSRF behavior, and how to add a
+Google, Microsoft, and GitHub setup and callback URLs, the cookie and CSRF behavior, and how to add a
 provider without changing application code.
 
 ## Storage
