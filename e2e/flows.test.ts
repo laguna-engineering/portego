@@ -90,6 +90,37 @@ describe("the whole flow in a browser", () => {
     await page.locator("li.card", { hasText: "Quarterly chart" }).waitFor();
   });
 
+  test("follows a link to another artifact in the same tab, unless the reader asks for a new one", async () => {
+    const target = await uploadArtifact(app, {
+      title: "Linked report",
+      html: SELF_CONTAINED_ARTIFACT,
+    });
+    await uploadArtifact(app, {
+      title: "Linking report",
+      html: `<!doctype html><html><head></head><body><a href="${app.server.origin}/a/${target}">Next report</a></body></html>`,
+    });
+    const context = await app.signedIn();
+    const page = await context.newPage();
+    await page.goto(app.server.origin);
+    await page.locator("li.card", { hasText: "Linking report" }).getByRole("link").click();
+    const link = page
+      .frameLocator('iframe[title="Preview of Linking report"]')
+      .getByRole("link", { name: "Next report" });
+
+    // A modifier key asks for a new tab, as on any other link.
+    const [opened] = await Promise.all([
+      context.waitForEvent("page"),
+      link.click({ modifiers: ["ControlOrMeta"] }),
+    ]);
+    await opened.waitForURL(`**/a/${target}`);
+    await opened.close();
+
+    await link.click();
+    await page.getByRole("heading", { name: "Linked report" }).waitFor();
+    expect(new URL(page.url()).pathname).toBe(`/a/${target}`);
+    expect(context.pages()).toHaveLength(1);
+  });
+
   test("opens a short card from the empty space its taller neighbour gives it", async () => {
     await uploadArtifact(app, {
       title: "Tall neighbour",

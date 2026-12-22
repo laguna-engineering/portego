@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readBridgeMessage, readerIsActing, toPageEntry } from "./preview-bridge.ts";
+import {
+  pathInApplication,
+  readBridgeMessage,
+  readerIsActing,
+  toPageEntry,
+} from "./preview-bridge.ts";
 
 function selectionMessage(overrides: Record<string, unknown> = {}) {
   return {
@@ -86,7 +91,17 @@ describe("readBridgeMessage", () => {
     ).toEqual({
       type: "open",
       url: "https://example.com/a?b=c#d",
+      newTab: false,
     });
+  });
+
+  test("asks for a new tab only when the frame says so plainly", () => {
+    const open = (newTab: unknown) =>
+      readBridgeMessage({ portego: 1, type: "open", url: "https://example.com/", newTab });
+    expect(open(true)).toMatchObject({ newTab: true });
+    for (const newTab of [undefined, "true", 1, false]) {
+      expect(open(newTab)).toMatchObject({ newTab: false });
+    }
   });
 
   test("refuses a link that would run script or render data in the new tab", () => {
@@ -200,6 +215,34 @@ describe("readBridgeMessage", () => {
     });
     expect(readBridgeMessage({ portego: 1, type: "copy", text: "x".repeat(200_001) })).toBeNull();
     expect(readBridgeMessage({ portego: 1, type: "copy", text: 42 })).toBeNull();
+  });
+});
+
+describe("pathInApplication", () => {
+  const app = (path: string) => `${window.location.origin}${path}`;
+
+  test("keeps a link to another artifact, or a version of one, with its query and fragment", () => {
+    expect(pathInApplication(app("/a/artifact-2"))).toBe("/a/artifact-2");
+    expect(pathInApplication(app("/a/artifact-1?version=v1#item-42"))).toBe(
+      "/a/artifact-1?version=v1#item-42",
+    );
+    expect(pathInApplication(app("/?folder=all"))).toBe("/?folder=all");
+  });
+
+  test("leaves a link to another site to a new tab", () => {
+    expect(pathInApplication("https://example.com/a/artifact-2")).toBeNull();
+  });
+
+  test("leaves a page that acts on its query, or is not a page at all, to a new tab", () => {
+    for (const path of [
+      "/mcp/consent?client_id=x",
+      "/mcp/login",
+      "/settings/service-accounts/approve/agent-1",
+      "/api/artifacts",
+      "/preview/token",
+    ]) {
+      expect(pathInApplication(app(path))).toBeNull();
+    }
   });
 });
 
